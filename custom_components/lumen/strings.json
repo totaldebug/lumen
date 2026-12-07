@@ -10,7 +10,16 @@
           "port": "Port",
           "mode": "Connection mode",
           "dongle_serial": "Dongle serial",
-          "serial": "Inverter serial"
+          "serial": "Inverter serial",
+          "poll_interval": "Polling interval (seconds)",
+          "register_block_size": "Register block size",
+          "connection_retries": "Write / connection retry attempts",
+          "rated_power": "Inverter rated power (W)",
+          "battery_entities": "Battery BMS monitoring (none, auto, or comma-separated serials)",
+          "read_only": "Read-only mode (expose controls as sensors)",
+          "enable_device_grouping": "Group entities into sub-devices (PV, Grid, EPS, Battery, etc.)",
+          "battery_voltage_class": "Battery voltage class (V)",
+          "enable_7day_schedules": "Enable 7-day schedule registers (500-723)"
         }
       }
     },
@@ -20,6 +29,34 @@
     },
     "abort": {
       "already_configured": "This dongle is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Configure Lumen",
+        "description": "Update connection and polling settings for your LuxPower dongle.",
+        "data": {
+          "host": "Host",
+          "port": "Port",
+          "mode": "Connection mode",
+          "dongle_serial": "Dongle serial",
+          "serial": "Inverter serial",
+          "poll_interval": "Polling interval (seconds)",
+          "register_block_size": "Register block size",
+          "connection_retries": "Write / connection retry attempts",
+          "rated_power": "Inverter rated power (W)",
+          "battery_entities": "Battery BMS monitoring (none, auto, or comma-separated serials)",
+          "read_only": "Read-only mode (expose controls as sensors)",
+          "enable_device_grouping": "Group entities into sub-devices (PV, Grid, EPS, Battery, etc.)",
+          "battery_voltage_class": "Battery voltage class (V)",
+          "enable_7day_schedules": "Enable 7-day schedule registers (500-723)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Failed to connect to the dongle. Check the host, port and that it is reachable.",
+      "invalid_serial": "The dongle and inverter serials must each be exactly 10 characters."
     }
   },
   "services": {

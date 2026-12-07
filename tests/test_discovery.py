@@ -37,9 +37,7 @@ async def test_new_register_event_fires(hass: HomeAssistant, setup_lumen: MockCo
 
     # Push a frame carrying an address beyond the mapped range (map reaches 232).
     coordinator: LumenCoordinator = setup_lumen.runtime_data
-    coordinator._transport._emit_frame(
-        build_read_response(DONGLE, SERIAL, DeviceFunction.READ_INPUT, 300, [4242])
-    )
+    coordinator._transport._emit_frame(build_read_response(DONGLE, SERIAL, DeviceFunction.READ_INPUT, 300, [4242]))
     await hass.async_block_till_done()
 
     state = hass.states.get(NEW_REGISTER_EVENT)

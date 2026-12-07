@@ -1,0 +1,152 @@
+blueprint:
+  name: Lumen - Force Charge for a Specific Duration
+  description: >
+    Temporarily forces a LuxPower inverter (via Lumen) to charge the battery
+    from the grid (AC). Saves the current settings, applies a temporary charge
+    window, waits for the requested duration, and restores the original settings.
+  domain: script
+  source_url: https://github.com/totaldebug/lumen/blob/main/blueprints/script/lumen_force_charge.yaml
+  input:
+    ac_charge_switch:
+      name: AC Charge Switch
+      description: The Lumen switch entity that enables AC charging.
+      selector:
+        entity:
+          domain: switch
+          integration: lumen
+    ac_charge_type_select:
+      name: (Optional) AC Charge Type Select
+      description: Optional Lumen select entity controlling AC charge type.
+      default: null
+      selector:
+        entity:
+          domain: select
+          integration: lumen
+    charge_current_entity:
+      name: (Optional) AC Charge Current Number
+      description: Optional Lumen number entity for AC charge current limit.
+      default: null
+      selector:
+        entity:
+          domain: number
+          integration: lumen
+    charge_current_value:
+      name: (Optional) Target Charge Current
+      description: Target charge current in Amps (used when AC Charge Current Number is set).
+      default: null
+      selector:
+        number:
+          min: 0
+          max: 140
+          unit_of_measurement: A
+          mode: slider
+    start_time_entity:
+      name: AC Charge Start Time
+      description: Lumen time entity for an AC charging schedule start time.
+      selector:
+        entity:
+          domain: time
+          integration: lumen
+    end_time_entity:
+      name: AC Charge End Time
+      description: Lumen time entity for the matching AC charging schedule end time.
+      selector:
+        entity:
+          domain: time
+          integration: lumen
+    charge_duration:
+      name: Charge Duration (minutes)
+      description: How long the forced AC charge should run.
+      default: 60
+      selector:
+        number:
+          min: 1
+          max: 360
+          unit_of_measurement: minutes
+          mode: box
+
+variables:
+  charge_switch_id: !input ac_charge_switch
+  charge_type_id: !input ac_charge_type_select
+  charge_current_id: !input charge_current_entity
+  start_time_id: !input start_time_entity
+  end_time_id: !input end_time_entity
+  duration_minutes: !input charge_duration
+  new_current_value: !input charge_current_value
+  charge_type_provided: "{{ charge_type_id != none }}"
+  charge_current_provided: "{{ charge_current_id != none and new_current_value != none }}"
+  original_switch_state: "{{ states(charge_switch_id) }}"
+  original_charge_type: "{{ states(charge_type_id) if charge_type_provided else 'none' }}"
+  original_charge_current: "{{ states(charge_current_id) if charge_current_provided else 'none' }}"
+  original_start_time: "{{ states(start_time_id) }}"
+  original_end_time: "{{ states(end_time_id) }}"
+
+sequence:
+  - action: switch.turn_on
+    target:
+      entity_id: "{{ charge_switch_id }}"
+  - if:
+      - condition: template
+        value_template: "{{ charge_current_provided }}"
+    then:
+      - action: number.set_value
+        target:
+          entity_id: "{{ charge_current_id }}"
+        data:
+          value: "{{ new_current_value }}"
+  - if:
+      - condition: template
+        value_template: "{{ charge_type_provided }}"
+    then:
+      - action: select.select_option
+        target:
+          entity_id: "{{ charge_type_id }}"
+        data:
+          option: "According to Time"
+  - action: time.set_value
+    target:
+      entity_id: "{{ start_time_id }}"
+    data:
+      time: "{{ (now() + timedelta(seconds=10)).strftime('%H:%M:%S') }}"
+  - action: time.set_value
+    target:
+      entity_id: "{{ end_time_id }}"
+    data:
+      time: "{{ (now() + timedelta(minutes=duration_minutes | int)).strftime('%H:%M:%S') }}"
+  - delay:
+      minutes: "{{ duration_minutes | int }}"
+  - action: time.set_value
+    target:
+      entity_id: "{{ start_time_id }}"
+    data:
+      time: "{{ original_start_time }}"
+  - action: time.set_value
+    target:
+      entity_id: "{{ end_time_id }}"
+    data:
+      time: "{{ original_end_time }}"
+  - if:
+      - condition: template
+        value_template: "{{ charge_current_provided }}"
+    then:
+      - action: number.set_value
+        target:
+          entity_id: "{{ charge_current_id }}"
+        data:
+          value: "{{ original_charge_current | float }}"
+  - if:
+      - condition: template
+        value_template: "{{ charge_type_provided }}"
+    then:
+      - action: select.select_option
+        target:
+          entity_id: "{{ charge_type_id }}"
+        data:
+          option: "{{ original_charge_type }}"
+  - if:
+      - condition: template
+        value_template: "{{ original_switch_state == 'off' }}"
+    then:
+      - action: switch.turn_off
+        target:
+          entity_id: "{{ charge_switch_id }}"

@@ -9,10 +9,10 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
-from luxmodbus import TIME_REGISTERS, TimeRegister, decode_time, encode_time
+from luxmodbus import SCHEDULE_7DAY_TIME_REGISTERS, TIME_REGISTERS, TimeRegister, decode_time, encode_time
 
 from .coordinator import LumenCoordinator
+from .entity import LumenEntity
 
 
 async def async_setup_entry(
@@ -20,25 +20,27 @@ async def async_setup_entry(
     entry: ConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Set up Lumen schedule time entities from a config entry."""
+    """Set up Lumen schedule time entities (and optional 7-day schedules) from a config entry."""
     coordinator: LumenCoordinator = entry.runtime_data
-    async_add_entities(LumenTime(coordinator, register) for register in TIME_REGISTERS)
+    entities = [LumenTime(coordinator, register) for register in TIME_REGISTERS]
+    if coordinator.enable_7day_schedules:
+        entities += [LumenTime(coordinator, register, group="Schedules") for register in SCHEDULE_7DAY_TIME_REGISTERS]
+    async_add_entities(entities)
 
 
-class LumenTime(CoordinatorEntity[LumenCoordinator], TimeEntity):
+class LumenTime(LumenEntity, TimeEntity):
     """A schedule edge's time of day, stored as a packed HH:MM hold register."""
 
-    _attr_has_entity_name = True
     _attr_entity_category = EntityCategory.CONFIG
     _attr_icon = "mdi:clock-outline"
 
-    def __init__(self, coordinator: LumenCoordinator, register: TimeRegister) -> None:
+    def __init__(self, coordinator: LumenCoordinator, register: TimeRegister, *, group: str | None = None) -> None:
         """Initialise the time entity from its register definition."""
         super().__init__(coordinator)
         self._register = register
         self._attr_name = register.name
         self._attr_unique_id = f"{coordinator.serial_id}_{register.key}"
-        self._attr_device_info = coordinator.device_info
+        self._attr_device_info = coordinator.device_info_for_key(register.key, group=group)
         self._attr_entity_registry_enabled_default = register.enabled_default
 
     @property
@@ -51,6 +53,10 @@ class LumenTime(CoordinatorEntity[LumenCoordinator], TimeEntity):
         if hour > 23 or minute > 59:
             return None
         return time(hour=hour, minute=minute)
+
+    def _state_fingerprint(self) -> object:
+        """Fingerprint by this time entity's decoded value."""
+        return self.native_value
 
     async def async_set_value(self, value: time) -> None:
         """Write the time of day back to the packed hold register."""

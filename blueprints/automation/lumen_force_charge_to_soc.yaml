@@ -1,0 +1,121 @@
+blueprint:
+  name: Lumen - Force Charge to Target SOC
+  description: >
+    Charges a LuxPower battery from the grid during an off-peak window until it
+    reaches a target SOC. Snapshots the current inverter settings before
+    starting and restores them once the target SOC is reached or the off-peak
+    window ends.
+  domain: automation
+  source_url: https://github.com/totaldebug/lumen/blob/main/blueprints/automation/lumen_force_charge_to_soc.yaml
+  input:
+    off_peak_start_time:
+      name: Off-Peak Start Time
+      description: Time to begin checking and charging (e.g., 23:30).
+      default: "23:30:00"
+      selector:
+        time:
+    off_peak_end_time:
+      name: Off-Peak End Time
+      description: Time charging must stop and settings must be restored.
+      default: "05:30:00"
+      selector:
+        time:
+    start_charging_soc:
+      name: Start Charging Below SOC
+      description: Only run if battery SOC is below this percentage.
+      default: 50
+      selector:
+        number:
+          min: 0
+          max: 100
+          unit_of_measurement: "%"
+    target_soc:
+      name: Target SOC
+      description: Battery SOC percentage to charge up to.
+      default: 95
+      selector:
+        number:
+          min: 10
+          max: 100
+          unit_of_measurement: "%"
+    ac_charge_current_value:
+      name: AC Charge Current (Amps)
+      description: Current limit to use while charging from AC.
+      default: 30
+      selector:
+        number:
+          min: 1
+          max: 140
+          unit_of_measurement: A
+    battery_soc_sensor:
+      name: Battery SOC Sensor
+      description: Lumen battery state-of-charge sensor.
+      selector:
+        entity:
+          domain: sensor
+          device_class: battery
+          integration: lumen
+    ac_charge_switch:
+      name: AC Charge Switch
+      description: Lumen switch entity that enables AC charging.
+      selector:
+        entity:
+          domain: switch
+          integration: lumen
+    ac_charge_current_entity:
+      name: AC Charge Current Entity
+      description: Lumen number entity for AC charge current limit.
+      selector:
+        entity:
+          domain: number
+          integration: lumen
+    ac_charge_soc_limit_entity:
+      name: AC Charge SOC Limit Entity
+      description: Lumen number entity for AC charge stop SOC.
+      selector:
+        entity:
+          domain: number
+          integration: lumen
+
+mode: single
+
+triggers:
+  - trigger: time
+    at: !input off_peak_start_time
+
+conditions:
+  - condition: numeric_state
+    entity_id: !input battery_soc_sensor
+    below: !input start_charging_soc
+
+actions:
+  - action: scene.create
+    data:
+      scene_id: lumen_force_charge_snapshot
+      snapshot_entities:
+        - !input ac_charge_switch
+        - !input ac_charge_current_entity
+        - !input ac_charge_soc_limit_entity
+  - action: number.set_value
+    target:
+      entity_id: !input ac_charge_current_entity
+    data:
+      value: !input ac_charge_current_value
+  - action: number.set_value
+    target:
+      entity_id: !input ac_charge_soc_limit_entity
+    data:
+      value: !input target_soc
+  - action: switch.turn_on
+    target:
+      entity_id: !input ac_charge_switch
+  - wait_for_trigger:
+      - trigger: numeric_state
+        entity_id: !input battery_soc_sensor
+        above: !input target_soc
+      - trigger: time
+        at: !input off_peak_end_time
+    continue_on_timeout: true
+  - action: scene.turn_on
+    target:
+      entity_id: scene.lumen_force_charge_snapshot
