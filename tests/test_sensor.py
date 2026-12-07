@@ -9,8 +9,21 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 
 async def test_combined_solar_output(hass: HomeAssistant, setup_lumen: MockConfigEntry) -> None:
-    """Solar Output sums the three PV arrays (7 + 8 + 9 W)."""
-    assert float(hass.states.get("sensor.lumen_solar_output").state) == 24.0
+    """Solar Output sums all six PV arrays (7 + 8 + 9 + 220 + 221 + 222 W)."""
+    assert float(hass.states.get("sensor.lumen_solar_output").state) == 687.0
+
+
+async def test_power_from_grid_to_house(hass: HomeAssistant, setup_lumen: MockConfigEntry) -> None:
+    """Power From Grid to House is max(0, power_from_grid - power_to_inverter)."""
+    assert float(hass.states.get("sensor.lumen_power_from_grid_to_house").state) == 10.0  # 27 - 17
+
+
+async def test_battery_status_text(hass: HomeAssistant, setup_lumen: MockConfigEntry) -> None:
+    """Battery Status decodes input register 95 (95 = 0x5F -> bits 0, 1, 4 set)."""
+    assert (
+        hass.states.get("sensor.lumen_battery_status").state
+        == "Charge Allowed, Discharge Allowed (Force Charge Request)"
+    )
 
 
 async def test_battery_and_grid_flow(hass: HomeAssistant, setup_lumen: MockConfigEntry) -> None:

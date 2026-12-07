@@ -27,7 +27,9 @@ async def async_setup_entry(
 ) -> None:
     """Set up Lumen button entities from a config entry."""
     coordinator: LumenCoordinator = entry.runtime_data
-    async_add_entities(LumenButton(coordinator, button) for button in BUTTON_REGISTERS)
+    entities: list[ButtonEntity] = [LumenButton(coordinator, button) for button in BUTTON_REGISTERS]
+    entities.append(LumenSyncTimeButton(coordinator))
+    async_add_entities(entities)
 
 
 class LumenButton(LumenEntity, ButtonEntity):
@@ -48,3 +50,21 @@ class LumenButton(LumenEntity, ButtonEntity):
     async def async_press(self) -> None:
         """Trigger the inverter action."""
         await self.coordinator.async_press_button(self._button)
+
+
+class LumenSyncTimeButton(LumenEntity, ButtonEntity):
+    """Button that synchronises the inverter's clock (HOLD 12-14) to Home Assistant time."""
+
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_name = "Sync Inverter Time"
+    _attr_icon = "mdi:clock-check-outline"
+
+    def __init__(self, coordinator: LumenCoordinator) -> None:
+        """Initialise the sync-time button."""
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{coordinator.serial_id}_sync_time"
+        self._attr_device_info = coordinator.device_info
+
+    async def async_press(self) -> None:
+        """Write Home Assistant's current local time to the inverter."""
+        await self.coordinator.async_sync_time()

@@ -28,15 +28,25 @@ from .coordinator import LumenCoordinator
 SERVICE_WRITE_REGISTER = "write_register"
 SERVICE_READ_REGISTER = "read_register"
 SERVICE_DISCOVER_SWEEP = "discover_sweep"
+SERVICE_SYNC_TIME = "sync_time"
+SERVICE_START_CHARGING = "start_charging"
+SERVICE_STOP_CHARGING = "stop_charging"
 
 ATTR_REGISTER = "register"
 ATTR_VALUE = "value"
 ATTR_BANK = "bank"
 ATTR_INPUT_END = "input_end"
 ATTR_HOLD_END = "hold_end"
+ATTR_DURATION_MINUTES = "duration_minutes"
+ATTR_CHARGE_RATE = "charge_rate"
+ATTR_SOC_LIMIT = "soc_limit"
+ATTR_SLOT = "slot"
+ATTR_RESET_SLOT = "reset_slot"
 
 _REGISTER = vol.All(vol.Coerce(int), vol.Range(min=0, max=0xFFFF))
 _END = vol.All(vol.Coerce(int), vol.Range(min=1, max=0x10000))
+_PERCENT = vol.All(vol.Coerce(int), vol.Range(min=0, max=100))
+_SLOT = vol.All(vol.Coerce(int), vol.Range(min=1, max=3))
 
 _WRITE_SCHEMA = vol.Schema(
     {
@@ -59,6 +69,25 @@ _SWEEP_SCHEMA = vol.Schema(
         vol.Required(ATTR_DEVICE_ID): cv.string,
         vol.Optional(ATTR_INPUT_END, default=256): _END,
         vol.Optional(ATTR_HOLD_END, default=256): _END,
+    }
+)
+
+_SYNC_TIME_SCHEMA = vol.Schema({vol.Required(ATTR_DEVICE_ID): cv.string})
+
+_START_CHARGING_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_DEVICE_ID): cv.string,
+        vol.Optional(ATTR_DURATION_MINUTES, default=60): vol.All(vol.Coerce(int), vol.Range(min=1, max=1440)),
+        vol.Optional(ATTR_CHARGE_RATE): _PERCENT,
+        vol.Optional(ATTR_SOC_LIMIT): _PERCENT,
+        vol.Optional(ATTR_SLOT, default=1): _SLOT,
+    }
+)
+
+_STOP_CHARGING_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_DEVICE_ID): cv.string,
+        vol.Optional(ATTR_RESET_SLOT): _SLOT,
     }
 )
 
@@ -96,6 +125,26 @@ def async_setup_services(hass: HomeAssistant) -> None:
         count = await coordinator.async_sweep(input_end=call.data[ATTR_INPUT_END], hold_end=call.data[ATTR_HOLD_END])
         return {"unknown_count": count}
 
+    async def _sync_time(call: ServiceCall) -> None:
+        """Synchronise the inverter's wall-clock registers (HOLD 12-14) to Home Assistant time."""
+        coordinator = _coordinator_for_device(hass, call.data[ATTR_DEVICE_ID])
+        await coordinator.async_sync_time()
+
+    async def _start_charging(call: ServiceCall) -> None:
+        """Enable AC grid charging for the requested duration on the chosen slot."""
+        coordinator = _coordinator_for_device(hass, call.data[ATTR_DEVICE_ID])
+        await coordinator.async_start_charging(
+            duration_minutes=call.data[ATTR_DURATION_MINUTES],
+            charge_rate=call.data.get(ATTR_CHARGE_RATE),
+            soc_limit=call.data.get(ATTR_SOC_LIMIT),
+            slot=call.data[ATTR_SLOT],
+        )
+
+    async def _stop_charging(call: ServiceCall) -> None:
+        """Disable AC grid charging and optionally zero out a schedule slot."""
+        coordinator = _coordinator_for_device(hass, call.data[ATTR_DEVICE_ID])
+        await coordinator.async_stop_charging(reset_slot=call.data.get(ATTR_RESET_SLOT))
+
     hass.services.async_register(DOMAIN, SERVICE_WRITE_REGISTER, _write_register, schema=_WRITE_SCHEMA)
     hass.services.async_register(
         DOMAIN,
@@ -111,3 +160,6 @@ def async_setup_services(hass: HomeAssistant) -> None:
         schema=_SWEEP_SCHEMA,
         supports_response=SupportsResponse.OPTIONAL,
     )
+    hass.services.async_register(DOMAIN, SERVICE_SYNC_TIME, _sync_time, schema=_SYNC_TIME_SCHEMA)
+    hass.services.async_register(DOMAIN, SERVICE_START_CHARGING, _start_charging, schema=_START_CHARGING_SCHEMA)
+    hass.services.async_register(DOMAIN, SERVICE_STOP_CHARGING, _stop_charging, schema=_STOP_CHARGING_SCHEMA)

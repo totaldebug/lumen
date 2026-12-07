@@ -27,6 +27,7 @@ from luxmodbus import (
     TIME_REGISTERS,
     Measurement,
     RegisterDef,
+    decode_battery_status,
     decode_fault_codes,
     decode_select,
     decode_status,
@@ -156,6 +157,27 @@ def _status_text(data: Mapping[str, Any]) -> str | None:
     return decode_status(int(value)) if isinstance(value, int | float) else None
 
 
+def _battery_status_text(data: Mapping[str, Any]) -> str | None:
+    """Decode input register 95 (``bms_bat_status_inv``) to a human-readable battery status."""
+    value = data.get("bms_bat_status_inv")
+    return decode_battery_status(int(value)) if isinstance(value, int | float) else None
+
+
+def _clamped_difference(positive: str, negative: str) -> Callable[[Mapping[str, Any]], float | None]:
+    """Non-negative difference ``max(0, positive - negative)`` (None if ``positive`` is absent)."""
+
+    def _compute(data: Mapping[str, Any]) -> float | None:
+        """Compute ``max(0, positive - negative)`` when ``positive`` is present."""
+        hi = data.get(positive)
+        if not isinstance(hi, int | float):
+            return None
+        lo = data.get(negative)
+        lo_val = float(lo) if isinstance(lo, int | float) else 0.0
+        return max(0.0, round(float(hi) - lo_val, 1))
+
+    return _compute
+
+
 def _bitmask_text(key: str, decoder: Callable[[int], list[str]]) -> Callable[[Mapping[str, Any]], str | None]:
     """Map a 32-bit fault/warning bitmask register to a comma-separated label or 'None'."""
 
@@ -195,7 +217,7 @@ DERIVED_DESCRIPTIONS: tuple[LumenDerivedSensorEntityDescription, ...] = (
         native_unit_of_measurement="W",
         device_class=SensorDeviceClass.POWER,
         state_class=SensorStateClass.MEASUREMENT,
-        compute=_sum("pv1_power", "pv2_power", "pv3_power"),
+        compute=_sum("pv1_power", "pv2_power", "pv3_power", "pv4_power", "pv5_power", "pv6_power"),
     ),
     LumenDerivedSensorEntityDescription(
         key="solar_energy_today",
@@ -203,7 +225,14 @@ DERIVED_DESCRIPTIONS: tuple[LumenDerivedSensorEntityDescription, ...] = (
         native_unit_of_measurement="kWh",
         device_class=SensorDeviceClass.ENERGY,
         state_class=SensorStateClass.TOTAL_INCREASING,
-        compute=_sum("pv1_energy_today", "pv2_energy_today", "pv3_energy_today"),
+        compute=_sum(
+            "pv1_energy_today",
+            "pv2_energy_today",
+            "pv3_energy_today",
+            "pv4_energy_today",
+            "pv5_energy_today",
+            "pv6_energy_today",
+        ),
     ),
     LumenDerivedSensorEntityDescription(
         key="solar_energy_total",
@@ -211,7 +240,14 @@ DERIVED_DESCRIPTIONS: tuple[LumenDerivedSensorEntityDescription, ...] = (
         native_unit_of_measurement="kWh",
         device_class=SensorDeviceClass.ENERGY,
         state_class=SensorStateClass.TOTAL_INCREASING,
-        compute=_sum("pv1_energy_total", "pv2_energy_total", "pv3_energy_total"),
+        compute=_sum(
+            "pv1_energy_total",
+            "pv2_energy_total",
+            "pv3_energy_total",
+            "pv4_energy_total",
+            "pv5_energy_total",
+            "pv6_energy_total",
+        ),
     ),
     LumenDerivedSensorEntityDescription(
         key="battery_flow",
@@ -228,6 +264,14 @@ DERIVED_DESCRIPTIONS: tuple[LumenDerivedSensorEntityDescription, ...] = (
         device_class=SensorDeviceClass.POWER,
         state_class=SensorStateClass.MEASUREMENT,
         compute=_difference("power_to_grid", "power_from_grid"),
+    ),
+    LumenDerivedSensorEntityDescription(
+        key="power_from_grid_to_house",
+        name="Power From Grid to House",
+        native_unit_of_measurement="W",
+        device_class=SensorDeviceClass.POWER,
+        state_class=SensorStateClass.MEASUREMENT,
+        compute=_clamped_difference("power_from_grid", "power_to_inverter"),
     ),
     LumenDerivedSensorEntityDescription(
         key="home_consumption_today_calculated",
@@ -262,6 +306,12 @@ DERIVED_DESCRIPTIONS: tuple[LumenDerivedSensorEntityDescription, ...] = (
         name="Status (Text)",
         entity_category=EntityCategory.DIAGNOSTIC,
         compute=_status_text,
+    ),
+    LumenDerivedSensorEntityDescription(
+        key="bms_bat_status_inv_text",
+        name="Battery Status",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        compute=_battery_status_text,
     ),
     LumenDerivedSensorEntityDescription(
         key="active_fault_text",

@@ -118,6 +118,11 @@ class LumenNumber(LumenEntity, NumberEntity):
         """Encode the value (scale + bounds) and write it to the hold register."""
         defn = find_hold(self.entity_description.register_key)
         assert defn is not None  # description was built from HOLD_REGISTERS
+        if defn.byte is not None:
+            await self.coordinator.async_set_byte_register(
+                defn, value, value_min=self._scaled_min, value_max=self._scaled_max
+            )
+            return
         try:
             raw = encode_value(defn, value, value_min=self._scaled_min, value_max=self._scaled_max)
         except ValueError as err:

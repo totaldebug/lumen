@@ -57,3 +57,51 @@ async def test_discover_sweep_finds_unpolled_registers(hass: HomeAssistant, setu
     assert response["unknown_count"] >= before
     # The normal poll only reaches input 0-199 / hold 0-119; the sweep reaches further.
     assert any(address >= 200 for _bank, address in coordinator.discovery.unknown)
+
+
+async def test_sync_time_service(hass: HomeAssistant, setup_lumen: MockConfigEntry) -> None:
+    """sync_time writes HOLD 12, 13, 14 and updates inverter_time."""
+    coordinator = setup_lumen.runtime_data
+    await hass.services.async_call(
+        DOMAIN,
+        "sync_time",
+        {"device_id": _inverter_device_id(hass)},
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+    assert coordinator.data.get("inverter_time") is not None
+
+
+async def test_start_and_stop_charging_services(hass: HomeAssistant, setup_lumen: MockConfigEntry) -> None:
+    """start_charging configures rate/SOC/slot and enables AC charge; stop_charging disables and resets."""
+    coordinator = setup_lumen.runtime_data
+    device_id = _inverter_device_id(hass)
+
+    await hass.services.async_call(
+        DOMAIN,
+        "start_charging",
+        {
+            "device_id": device_id,
+            "duration_minutes": 90,
+            "charge_rate": 80,
+            "soc_limit": 95,
+            "slot": 2,
+        },
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+    assert coordinator.raw_hold(66) == 80
+    assert coordinator.raw_hold(67) == 95
+    assert coordinator.data["ac_charge_enable"] is True
+    assert coordinator.raw_hold(70) != coordinator.raw_hold(71)
+
+    await hass.services.async_call(
+        DOMAIN,
+        "stop_charging",
+        {"device_id": device_id, "reset_slot": 2},
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+    assert coordinator.data["ac_charge_enable"] is False
+    assert coordinator.raw_hold(70) == 0
+    assert coordinator.raw_hold(71) == 0
