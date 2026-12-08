@@ -146,6 +146,18 @@ logger:
 
 Attach your diagnostics JSON (and debug log if applicable) to a [Bug Report](https://github.com/totaldebug/lumen/issues/new?labels=type%2Fbug&template=bug_report.yml) or [Register Report](https://github.com/totaldebug/lumen/issues/new?labels=type%2Fregister-discovery&template=register_report.yml).
 
+### 4. Reporting an Unsupported Dongle
+
+If your dongle cannot connect to Lumen yet (for example an encrypted `E-WIFI ENC` / `E-LAN ENC` dongle or a new hardware revision):
+
+- First check [Encrypted Dongle Alternatives](docs/encrypted-dongle-alternatives.md) for immediate local workarounds (non-ENC firmware request or direct RS485 via `modbus_tcp` / `modbus_rtu`).
+- If you want to help add support for your dongle, open an [issue](https://github.com/totaldebug/lumen/issues/new?labels=type%2Ffeature&template=feature_request.yml) and include:
+  - **Dongle type and firmware version** (as shown in the LuxPowerView app or dongle web UI) and your **inverter model**.
+  - **Port reachability** from your LAN (e.g. `nc -vz <dongle-ip> 8000` - note whether it connects, refuses, times out, or resets immediately).
+  - **Connection attempt output** from `luxmodbus-dump --host <dongle-ip>` or Lumen's debug log when adding the integration.
+  - **Whether the LuxPowerView app's Local Connect works** on your LAN (and if you are comfortable capturing traffic, a redacted `tcpdump` / Wireshark trace of the local handshake).
+  Please redact your dongle/inverter serial numbers and any account credentials before posting publicly.
+
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
 ## Development
