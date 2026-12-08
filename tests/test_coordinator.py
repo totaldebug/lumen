@@ -385,26 +385,33 @@ async def test_write_timeout_retries_then_raises(hass: HomeAssistant, monkeypatc
     await coordinator.async_shutdown()
 
 
-async def test_read_modify_write_refuses_unread_register(hass: HomeAssistant) -> None:
-    """Flag and select writes fail safely if their hold register has never been read."""
+async def test_read_modify_write_refuses_unread_register(hass: HomeAssistant, monkeypatch) -> None:
+    """Flag and select writes fail safely if their hold register cannot be freshly read."""
     import pytest
     from homeassistant.exceptions import HomeAssistantError
     from luxmodbus import FLAG_REGISTERS, SELECT_REGISTERS
 
+    import custom_components.lumen.coordinator as coord_mod
+
+    monkeypatch.setattr(coord_mod, "POLL_BLOCK_TIMEOUT", 0.05)
+
+    class SilentTransport(FakeTransport):
+        async def send(self, frame: bytes) -> None:
+            self.sent.append(frame)
+
     entry = _entry(hass)
-    transport = FakeTransport()
+    transport = SilentTransport()
     coordinator = LumenCoordinator(
         hass, entry, transport, client_mode=True, dongle_serial=DONGLE, inverter_serial=SERIAL
     )
     await coordinator.async_setup()
-    # Do NOT poll yet -> hold registers are unread.
 
     flag_reg = FLAG_REGISTERS[0]
-    with pytest.raises(HomeAssistantError, match="has not been read"):
+    with pytest.raises(HomeAssistantError, match="failed to read current value"):
         await coordinator.async_set_flag(flag_reg.address, flag_reg.flags[0], True)
 
     select_reg = SELECT_REGISTERS[0]
-    with pytest.raises(HomeAssistantError, match="has not been read"):
+    with pytest.raises(HomeAssistantError, match="failed to read current value"):
         await coordinator.async_set_select(select_reg, select_reg.options[0])
 
     await coordinator.async_shutdown()
@@ -681,26 +688,33 @@ async def test_write_timeout_retries_then_raises(hass: HomeAssistant, monkeypatc
     await coordinator.async_shutdown()
 
 
-async def test_read_modify_write_refuses_unread_register(hass: HomeAssistant) -> None:
-    """Flag and select writes fail safely if their hold register has never been read."""
+async def test_read_modify_write_refuses_unread_register(hass: HomeAssistant, monkeypatch) -> None:
+    """Flag and select writes fail safely if their hold register cannot be freshly read."""
     import pytest
     from homeassistant.exceptions import HomeAssistantError
     from luxmodbus import FLAG_REGISTERS, SELECT_REGISTERS
 
+    import custom_components.lumen.coordinator as coord_mod
+
+    monkeypatch.setattr(coord_mod, "POLL_BLOCK_TIMEOUT", 0.05)
+
+    class SilentTransport(FakeTransport):
+        async def send(self, frame: bytes) -> None:
+            self.sent.append(frame)
+
     entry = _entry(hass)
-    transport = FakeTransport()
+    transport = SilentTransport()
     coordinator = LumenCoordinator(
         hass, entry, transport, client_mode=True, dongle_serial=DONGLE, inverter_serial=SERIAL
     )
     await coordinator.async_setup()
-    # Do NOT poll yet -> hold registers are unread.
 
     flag_reg = FLAG_REGISTERS[0]
-    with pytest.raises(HomeAssistantError, match="has not been read"):
+    with pytest.raises(HomeAssistantError, match="failed to read current value"):
         await coordinator.async_set_flag(flag_reg.address, flag_reg.flags[0], True)
 
     select_reg = SELECT_REGISTERS[0]
-    with pytest.raises(HomeAssistantError, match="has not been read"):
+    with pytest.raises(HomeAssistantError, match="failed to read current value"):
         await coordinator.async_set_select(select_reg, select_reg.options[0])
 
     await coordinator.async_shutdown()
@@ -800,4 +814,86 @@ async def test_write_waits_for_ack_and_rereads_hold_block(hass: HomeAssistant) -
     assert coordinator.raw_hold(64) == 50
     assert coordinator.raw_hold(65) == 99
 
+    await coordinator.async_shutdown()
+
+
+async def test_heartbeat_frame_is_echoed(hass: HomeAssistant) -> None:
+    """Incoming TcpFunction.HEARTBEAT frames are echoed back over the transport."""
+    from luxmodbus import Frame, TcpFunction
+
+    entry = _entry(hass)
+    transport = FakeTransport()
+    coordinator = LumenCoordinator(
+        hass, entry, transport, client_mode=False, dongle_serial=DONGLE, inverter_serial=SERIAL
+    )
+    await coordinator.async_setup()
+
+    heartbeat = Frame(tcp_function=TcpFunction.HEARTBEAT, dongle_serial=DONGLE, data=b"\x00").encode()
+    transport._emit_frame(heartbeat)
+    await hass.async_block_till_done()
+
+    assert heartbeat in transport.sent
+    await coordinator.async_shutdown()
+
+
+async def test_fresh_read_before_modify_preserves_external_bits(hass: HomeAssistant) -> None:
+    """async_set_flag reads fresh register state from the inverter rather than using stale cache."""
+    from luxmodbus import FLAG_REGISTERS
+
+    entry = _entry(hass)
+    transport = FakeTransport()
+    coordinator = LumenCoordinator(
+        hass, entry, transport, client_mode=True, dongle_serial=DONGLE, inverter_serial=SERIAL
+    )
+    await coordinator.async_setup()
+    await coordinator.async_refresh()
+
+    # Simulate an external change on the inverter (bit 15 set) that is not in coordinator cache.
+    transport._written_holds[21] = (1 << 15) | (1 << 0)
+    reg21 = next(fr for fr in FLAG_REGISTERS if fr.address == 21)
+    ac_flag = next(f for f in reg21.flags if f.key == "ac_charge_enable")
+
+    await coordinator.async_set_flag(21, ac_flag, True)
+    assert coordinator.raw_hold(21) == ((1 << 15) | (1 << 0) | (1 << 7))
+    await coordinator.async_shutdown()
+
+
+async def test_byte_register_write_preserves_other_byte(hass: HomeAssistant) -> None:
+    """Writing Fan 1 Max Speed (HOLD 178 low byte) preserves Fan 2 Max Speed (high byte)."""
+    from luxmodbus import find_hold
+
+    entry = _entry(hass)
+    transport = FakeTransport()
+    coordinator = LumenCoordinator(
+        hass, entry, transport, client_mode=True, dongle_serial=DONGLE, inverter_serial=SERIAL
+    )
+    await coordinator.async_setup()
+    transport._written_holds[178] = (120 << 8) | 100  # fan2=60%, fan1=50%
+
+    fan1 = find_hold("fan1_max_speed")
+    assert fan1 is not None
+    await coordinator.async_set_byte_register(fan1, 80.0)
+    assert coordinator.raw_hold(178) == (120 << 8) | 160
+    assert coordinator.data["fan1_max_speed"] == 80.0
+    assert coordinator.data["fan2_max_speed"] == 60.0
+    await coordinator.async_shutdown()
+
+
+async def test_model_aware_bms_scaling_in_coordinator(hass: HomeAssistant) -> None:
+    """Coordinator applies 0.01 A BMS limit scaling for legacy models (e.g. AAAA)."""
+    entry = _entry(hass)
+    transport = FakeTransport()
+    # Set hold 7-8 to "AAAA" (0x4141, 0x4141)
+    transport._written_holds[7] = 0x4141
+    transport._written_holds[8] = 0x4141
+    coordinator = LumenCoordinator(
+        hass, entry, transport, client_mode=True, dongle_serial=DONGLE, inverter_serial=SERIAL
+    )
+    await coordinator.async_setup()
+    await coordinator.async_refresh()
+
+    # FakeTransport returns address as raw value -> input 81 = 81, input 82 = 82.
+    # For AAAA (legacy), scale is 0.01 A -> 0.81 A and 0.82 A.
+    assert coordinator.data["bms_limit_charge"] == 0.81
+    assert coordinator.data["bms_limit_discharge"] == 0.82
     await coordinator.async_shutdown()

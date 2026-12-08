@@ -37,6 +37,7 @@ from luxmodbus import (
     Frame,
     ProtocolError,
     RegisterBank,
+    RegisterDef,
     SelectRegister,
     TcpFunction,
     Transport,
@@ -49,8 +50,12 @@ from luxmodbus import (
     decode_inputs,
     decode_inverter_time,
     decode_model,
+    decode_model_code,
     decode_read_response,
     encode_button_press,
+    encode_byte_value,
+    encode_inverter_time,
+    encode_time,
     extract_battery_raw_blocks,
     is_hold_data_sane,
     set_flag,
@@ -131,6 +136,15 @@ _FUNCTION_FOR: dict[RegisterBank, DeviceFunction] = {
     RegisterBank.INPUT: DeviceFunction.READ_INPUT,
     RegisterBank.HOLD: DeviceFunction.READ_HOLD,
 }
+_AC_CHARGE_SLOT_REGISTERS: dict[int, tuple[int, int]] = {
+    1: (68, 69),
+    2: (70, 71),
+    3: (72, 73),
+}
+_AC_CHARGE_ENABLE_FLAG = FlagDef(7, "ac_charge_enable", "AC Charge Enable")
+_HOLD_FUNC_EN = 21
+_HOLD_AC_CHARGE_RATE = 66
+_HOLD_AC_CHARGE_SOC_LIMIT = 67
 
 type LumenData = dict[str, float | int | bool | str]
 
@@ -254,7 +268,7 @@ class LumenCoordinator(DataUpdateCoordinator[LumenData]):
         self.last_received: datetime | None = None
         self._pending: set[tuple[int, int]] = set()
         self._received = asyncio.Event()
-        self._write_lock = asyncio.Lock()
+        self._io_lock = asyncio.Lock()
         self._poll_count = 0
         self._hold_poll_count = 0
         self._polls_since_hold = 0
@@ -445,8 +459,9 @@ class LumenCoordinator(DataUpdateCoordinator[LumenData]):
     def _decode(self) -> LumenData:
         """Build the merged {key: value} map from inputs, holds and flag bits."""
         data: LumenData = {}
-        data.update(decode_inputs(self._raw[RegisterBank.INPUT]))
         hold = self._raw[RegisterBank.HOLD]
+        model_code = decode_model_code(hold)
+        data.update(decode_inputs(self._raw[RegisterBank.INPUT], model_code=model_code))
         data.update(decode_holds(hold))
         for flag_register in FLAG_REGISTERS:
             if flag_register.address in hold:
@@ -495,10 +510,34 @@ class LumenCoordinator(DataUpdateCoordinator[LumenData]):
             _LOGGER.debug("ignoring undecodable data frame: %s", err)
             return None
 
+    async def _async_echo_heartbeat(self, raw: bytes) -> None:
+        """Echo a dongle HEARTBEAT frame back under the I/O lock to keep the session alive."""
+        async with self._io_lock:
+            if not self._transport.is_connected:
+                return
+            try:
+                await self._transport.send(raw)
+            except TransportError as err:
+                _LOGGER.debug("failed to echo heartbeat frame: %s", err)
+
     def _on_frame(self, raw: bytes) -> None:
-        """Decode an incoming frame and ingest any read response."""
-        data_frame = self._parse_data_frame(raw)
-        if data_frame is None or data_frame.is_error:
+        """Decode an incoming frame, echo heartbeats, and ingest read responses."""
+        try:
+            frame = Frame.decode(raw)
+        except ProtocolError as err:
+            _LOGGER.debug("ignoring undecodable frame: %s", err)
+            return
+        if frame.tcp_function == TcpFunction.HEARTBEAT:
+            self.hass.async_create_task(self._async_echo_heartbeat(raw))
+            return
+        if frame.tcp_function != TcpFunction.TRANSLATED_DATA:
+            return
+        try:
+            data_frame = frame.data_frame()
+        except ProtocolError as err:
+            _LOGGER.debug("ignoring undecodable data frame: %s", err)
+            return
+        if data_frame.is_error:
             return
         bank = _BANK_FOR.get(data_frame.device_function)
         if bank is None:
@@ -605,50 +644,51 @@ class LumenCoordinator(DataUpdateCoordinator[LumenData]):
         if poll_hold:
             requests += [(DeviceFunction.READ_HOLD, start, count) for start, count in self._hold_blocks]
 
-        # The dongle is a single-transaction Modbus bridge: pipelining the whole
-        # burst makes it drop responses (e.g. the hold 120-159 block), so poll one
-        # block at a time, waiting for each response before sending the next.
+        # The dongle is a single-transaction Modbus bridge: serialize all I/O
+        # under _io_lock and poll one block at a time, waiting for each response
+        # before sending the next.
         missing: list[tuple[int, int]] = []
         received_any = False
-        for function, start, count in requests:
-            self._pending = {(function, start)}
-            self._received.clear()
-            try:
-                await self._transport.send(self._read_frame(function, start, count))
-            except TransportError as err:
+        async with self._io_lock:
+            for function, start, count in requests:
+                self._pending = {(function, start)}
+                self._received.clear()
+                try:
+                    await self._transport.send(self._read_frame(function, start, count))
+                except TransportError as err:
+                    if poll_hold:
+                        self._force_hold_poll = True
+                    return self._handle_poll_failure(f"failed to send read request: {err}")
+                try:
+                    async with asyncio.timeout(POLL_BLOCK_TIMEOUT):
+                        await self._received.wait()
+                    received_any = True
+                except TimeoutError:
+                    missing.append((function, start))
+
+            if not received_any:
                 if poll_hold:
                     self._force_hold_poll = True
-                return self._handle_poll_failure(f"failed to send read request: {err}")
-            try:
-                async with asyncio.timeout(POLL_BLOCK_TIMEOUT):
-                    await self._received.wait()
-                received_any = True
-            except TimeoutError:
-                missing.append((function, start))
+                return self._handle_poll_failure("no response from inverter")
 
-        if not received_any:
-            if poll_hold:
-                self._force_hold_poll = True
-            return self._handle_poll_failure("no response from inverter")
-
-        # Poll per-battery BMS 5000+ block after regular input registers so we
-        # already know battery_count (input register 96).
-        if self._should_poll_battery():
-            self._pending = {(DeviceFunction.READ_INPUT, BATTERY_INFO_START_REGISTER)}
-            self._received.clear()
-            got_bat = False
-            try:
-                await self._transport.send(
-                    self._read_frame(
-                        DeviceFunction.READ_INPUT, BATTERY_INFO_START_REGISTER, BATTERY_INFO_REGISTER_COUNT
+            # Poll per-battery BMS 5000+ block after regular input registers so we
+            # already know battery_count (input register 96).
+            if self._should_poll_battery():
+                self._pending = {(DeviceFunction.READ_INPUT, BATTERY_INFO_START_REGISTER)}
+                self._received.clear()
+                got_bat = False
+                try:
+                    await self._transport.send(
+                        self._read_frame(
+                            DeviceFunction.READ_INPUT, BATTERY_INFO_START_REGISTER, BATTERY_INFO_REGISTER_COUNT
+                        )
                     )
-                )
-                async with asyncio.timeout(POLL_BLOCK_TIMEOUT):
-                    await self._received.wait()
-                got_bat = bool(decode_battery_blocks(self._raw_battery))
-            except (TransportError, TimeoutError):
-                _LOGGER.debug("battery 5000+ block poll did not return data")
-            self._record_battery_poll_result(got_bat)
+                    async with asyncio.timeout(POLL_BLOCK_TIMEOUT):
+                        await self._received.wait()
+                    got_bat = bool(decode_battery_blocks(self._raw_battery))
+                except (TransportError, TimeoutError):
+                    _LOGGER.debug("battery 5000+ block poll did not return data")
+                self._record_battery_poll_result(got_bat)
 
         self._poll_count += 1
         self._failed_updates = 0
@@ -720,7 +760,8 @@ class LumenCoordinator(DataUpdateCoordinator[LumenData]):
         Used by the ``read_register`` service to probe a register (e.g. one
         surfaced by discovery) without waiting for the next poll.
         """
-        values = await self._request_and_wait(_FUNCTION_FOR[bank], address, 1, timeout=RESPONSE_TIMEOUT)
+        async with self._io_lock:
+            values = await self._request_and_wait(_FUNCTION_FOR[bank], address, 1, timeout=RESPONSE_TIMEOUT)
         return None if values is None else values.get(address)
 
     async def async_sweep(self, *, input_end: int = 256, hold_end: int = 256) -> int:
@@ -736,8 +777,9 @@ class LumenCoordinator(DataUpdateCoordinator[LumenData]):
             raise HomeAssistantError("inverter is not connected")
         plan = [(DeviceFunction.READ_INPUT, start) for start in range(0, input_end, SWEEP_BLOCK)]
         plan += [(DeviceFunction.READ_HOLD, start) for start in range(0, hold_end, SWEEP_BLOCK)]
-        for function, start in plan:
-            await self._request_and_wait(function, start, SWEEP_BLOCK, timeout=SWEEP_TIMEOUT)
+        async with self._io_lock:
+            for function, start in plan:
+                await self._request_and_wait(function, start, SWEEP_BLOCK, timeout=SWEEP_TIMEOUT)
         return self.discovery.count()
 
     async def _send_write_and_wait_ack(self, register: int, expected: int) -> DataFrame | None:
@@ -820,38 +862,101 @@ class LumenCoordinator(DataUpdateCoordinator[LumenData]):
             f"failed to confirm write to register {register} after {self._connection_retries} attempts"
         )
 
+    async def _async_read_hold_fresh_locked(self, address: int, label: str) -> int:
+        """Perform a fresh single-register hold read under ``_io_lock``, raising if unavailable."""
+        values = await self._request_and_wait(DeviceFunction.READ_HOLD, address, 1, timeout=POLL_BLOCK_TIMEOUT)
+        if values is not None and address in values:
+            return values[address]
+        raise HomeAssistantError(
+            f"Cannot write '{label}': failed to read current value of register {address} from the inverter."
+        )
+
     async def async_write_register(self, register: int, value: int) -> None:
         """Write a single hold register, confirm the ACK, and refresh its hold block."""
-        async with self._write_lock:
+        async with self._io_lock:
             await self._async_write_register_locked(register, value)
 
+    async def async_set_byte_register(
+        self,
+        defn: RegisterDef,
+        value: float,
+        *,
+        value_min: float | None = None,
+        value_max: float | None = None,
+    ) -> None:
+        """Write one byte of a byte-packed hold register via fresh read-modify-write."""
+        async with self._io_lock:
+            current = await self._async_read_hold_fresh_locked(defn.address, defn.name)
+            try:
+                encoded = encode_byte_value(current, defn, value, value_min=value_min, value_max=value_max)
+            except ValueError as err:
+                raise HomeAssistantError(str(err)) from err
+            await self._async_write_register_locked(defn.address, encoded)
+
     async def async_set_flag(self, address: int, flag: FlagDef, on: bool) -> None:
-        """Set or clear one bit of a flag register via serialized read-modify-write."""
-        async with self._write_lock:
-            current = self._raw[RegisterBank.HOLD].get(address)
-            if current is None:
-                raise HomeAssistantError(
-                    f"Cannot write '{flag.name}': register {address} has not been read from the inverter yet."
-                )
+        """Set or clear one bit of a flag register via fresh read-modify-write."""
+        async with self._io_lock:
+            current = await self._async_read_hold_fresh_locked(address, flag.name)
             await self._async_write_register_locked(address, set_flag(current, flag, on))
 
     async def async_set_select(self, register: SelectRegister, option: str) -> None:
-        """Write a select option via serialized read-modify-write."""
-        async with self._write_lock:
-            current = self._raw[RegisterBank.HOLD].get(register.address)
-            if current is None:
-                raise HomeAssistantError(
-                    f"Cannot write '{register.name}': register {register.address} "
-                    "has not been read from the inverter yet."
-                )
+        """Write a select option via fresh read-modify-write."""
+        async with self._io_lock:
+            current = await self._async_read_hold_fresh_locked(register.address, register.name)
             await self._async_write_register_locked(register.address, set_select(current, register, option))
 
     async def async_press_button(self, button: ButtonRegister) -> None:
         """Execute a momentary button action against its hold register."""
-        async with self._write_lock:
-            current = self._raw[RegisterBank.HOLD].get(button.address)
-            if button.needs_current and current is None:
-                raise HomeAssistantError(
-                    f"Cannot press '{button.name}': register {button.address} has not been read from the inverter yet."
-                )
-            await self._async_write_register_locked(button.address, encode_button_press(current or 0, button))
+        async with self._io_lock:
+            current = (
+                await self._async_read_hold_fresh_locked(button.address, button.name) if button.needs_current else 0
+            )
+            await self._async_write_register_locked(button.address, encode_button_press(current, button))
+
+    async def async_sync_time(self, target: datetime | None = None) -> None:
+        """Synchronise the inverter's wall-clock registers (HOLD 12-14) to ``target`` (or HA local time)."""
+        dt = target if target is not None else dt_util.now().replace(tzinfo=None)
+        try:
+            registers = encode_inverter_time(dt)
+        except ValueError as err:
+            raise HomeAssistantError(str(err)) from err
+        async with self._io_lock:
+            for address, raw in registers.items():
+                await self._async_write_register_locked(address, raw)
+
+    async def async_start_charging(
+        self,
+        *,
+        duration_minutes: int = 60,
+        charge_rate: int | None = None,
+        soc_limit: int | None = None,
+        slot: int = 1,
+    ) -> None:
+        """Enable AC grid charging for ``duration_minutes`` using AC charge schedule ``slot`` (1-3)."""
+        if slot not in _AC_CHARGE_SLOT_REGISTERS:
+            raise HomeAssistantError(f"Invalid AC charge slot {slot}; expected 1, 2, or 3.")
+        start_addr, end_addr = _AC_CHARGE_SLOT_REGISTERS[slot]
+        now = dt_util.now()
+        end = now + timedelta(minutes=duration_minutes)
+        async with self._io_lock:
+            if charge_rate is not None:
+                await self._async_write_register_locked(_HOLD_AC_CHARGE_RATE, charge_rate)
+            if soc_limit is not None:
+                await self._async_write_register_locked(_HOLD_AC_CHARGE_SOC_LIMIT, soc_limit)
+            await self._async_write_register_locked(start_addr, encode_time(now.hour, now.minute))
+            await self._async_write_register_locked(end_addr, encode_time(end.hour, end.minute))
+            current = await self._async_read_hold_fresh_locked(_HOLD_FUNC_EN, _AC_CHARGE_ENABLE_FLAG.name)
+            await self._async_write_register_locked(_HOLD_FUNC_EN, set_flag(current, _AC_CHARGE_ENABLE_FLAG, True))
+
+    async def async_stop_charging(self, *, reset_slot: int | None = None) -> None:
+        """Disable AC grid charging and optionally zero out a schedule slot (1-3)."""
+        if reset_slot is not None and reset_slot not in _AC_CHARGE_SLOT_REGISTERS:
+            raise HomeAssistantError(f"Invalid AC charge slot {reset_slot}; expected 1, 2, or 3.")
+        async with self._io_lock:
+            current = await self._async_read_hold_fresh_locked(_HOLD_FUNC_EN, _AC_CHARGE_ENABLE_FLAG.name)
+            await self._async_write_register_locked(_HOLD_FUNC_EN, set_flag(current, _AC_CHARGE_ENABLE_FLAG, False))
+            if reset_slot is not None:
+                start_addr, end_addr = _AC_CHARGE_SLOT_REGISTERS[reset_slot]
+                zero = encode_time(0, 0)
+                await self._async_write_register_locked(start_addr, zero)
+                await self._async_write_register_locked(end_addr, zero)

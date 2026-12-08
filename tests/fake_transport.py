@@ -72,6 +72,8 @@ class FakeTransport(Transport):
     async def send(self, frame: bytes) -> None:
         self.sent.append(frame)
         request = Frame.decode(frame)
+        if request.tcp_function != TcpFunction.TRANSLATED_DATA:
+            return
         inner = request.data
         function = inner[1]
         serial = inner[2:12]

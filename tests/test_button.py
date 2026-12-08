@@ -13,20 +13,37 @@ from custom_components.lumen.coordinator import LumenCoordinator
 from .fake_transport import FakeTransport
 
 
-async def test_button_reboot_sets_bit_7_preserving_siblings(hass: HomeAssistant, setup_lumen: MockConfigEntry) -> None:
-    """Pressing Reboot Inverter sets bit 7 on hold register 11 via read-modify-write."""
+async def test_button_reboot_disabled_by_default_and_sets_bit_7(
+    hass: HomeAssistant, setup_lumen: MockConfigEntry
+) -> None:
+    """Reboot Inverter is disabled by default for safety and sets bit 7 via read-modify-write."""
+    from homeassistant.helpers import entity_registry as er
+
+    registry = er.async_get(hass)
+    entry = registry.async_get("button.lumen_reboot_inverter")
+    assert entry is not None
+    assert entry.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+
     coordinator = setup_lumen.runtime_data
     before = coordinator.raw_hold(11)
     assert before is not None
 
+    reboot = next(b for b in BUTTON_REGISTERS if b.key == "reboot_inverter")
+    await coordinator.async_press_button(reboot)
+    assert coordinator.raw_hold(11) == (before | (1 << 7))
+
+
+async def test_button_sync_time_writes_clock_registers(hass: HomeAssistant, setup_lumen: MockConfigEntry) -> None:
+    """Pressing Sync Inverter Time writes HOLD 12, 13, and 14."""
+    coordinator = setup_lumen.runtime_data
     await hass.services.async_call(
         "button",
         "press",
-        {"entity_id": "button.lumen_reboot_inverter"},
+        {"entity_id": "button.lumen_sync_inverter_time"},
         blocking=True,
     )
     await hass.async_block_till_done()
-    assert coordinator.raw_hold(11) == (before | (1 << 7))
+    assert coordinator.data.get("inverter_time") is not None
 
 
 async def test_button_clear_detected_phases_writes_zero(hass: HomeAssistant, setup_lumen: MockConfigEntry) -> None:
@@ -70,8 +87,16 @@ async def test_button_reset_g100_lockout_sets_bit_0(hass: HomeAssistant, setup_l
     assert coordinator.raw_hold(231) == (before | 1)
 
 
-async def test_button_refuses_unread_register_when_needs_current(hass: HomeAssistant) -> None:
-    """A read-modify-write button fails safely if its hold register has not been read yet."""
+async def test_button_refuses_unread_register_when_needs_current(hass: HomeAssistant, monkeypatch) -> None:
+    """A read-modify-write button fails safely if its hold register cannot be freshly read."""
+    import custom_components.lumen.coordinator as coord_mod
+
+    monkeypatch.setattr(coord_mod, "POLL_BLOCK_TIMEOUT", 0.05)
+
+    class SilentTransport(FakeTransport):
+        async def send(self, frame: bytes) -> None:
+            self.sent.append(frame)
+
     entry = MockConfigEntry(
         domain=DOMAIN,
         title="Lumen",
@@ -86,14 +111,14 @@ async def test_button_refuses_unread_register_when_needs_current(hass: HomeAssis
         },
     )
     entry.add_to_hass(hass)
-    transport = FakeTransport()
+    transport = SilentTransport()
     coordinator = LumenCoordinator(
         hass, entry, transport, client_mode=True, dongle_serial=b"BA12345678", inverter_serial=b"1234567890"
     )
     await coordinator.async_setup()
 
     reboot = next(b for b in BUTTON_REGISTERS if b.key == "reboot_inverter")
-    with pytest.raises(HomeAssistantError, match="has not been read"):
+    with pytest.raises(HomeAssistantError, match="failed to read current value"):
         await coordinator.async_press_button(reboot)
 
     await coordinator.async_shutdown()

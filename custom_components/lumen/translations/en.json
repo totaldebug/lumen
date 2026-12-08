@@ -113,6 +113,56 @@
           "description": "Read hold registers from 0 up to (but not including) this address."
         }
       }
+    },
+    "sync_time": {
+      "name": "Sync inverter time",
+      "description": "Synchronises the inverter wall-clock registers (HOLD 12-14) to Home Assistant's current local time.",
+      "fields": {
+        "device_id": {
+          "name": "Device",
+          "description": "The Lumen dongle or inverter to synchronise."
+        }
+      }
+    },
+    "start_charging": {
+      "name": "Start AC charging",
+      "description": "Enables AC grid charging for a given duration by configuring an AC charge schedule slot and turning on AC Charge Enable.",
+      "fields": {
+        "device_id": {
+          "name": "Device",
+          "description": "The Lumen dongle or inverter to start charging."
+        },
+        "duration_minutes": {
+          "name": "Duration (minutes)",
+          "description": "How long to charge from now (1-1440 minutes)."
+        },
+        "charge_rate": {
+          "name": "AC charge rate (%)",
+          "description": "Optional AC charge power rate percentage (0-100)."
+        },
+        "soc_limit": {
+          "name": "Target SOC (%)",
+          "description": "Optional AC battery charge SOC limit percentage (0-100)."
+        },
+        "slot": {
+          "name": "Schedule slot",
+          "description": "AC charge schedule slot to configure (1, 2, or 3)."
+        }
+      }
+    },
+    "stop_charging": {
+      "name": "Stop AC charging",
+      "description": "Disables AC Charge Enable on the inverter and optionally resets a schedule slot to 00:00-00:00.",
+      "fields": {
+        "device_id": {
+          "name": "Device",
+          "description": "The Lumen dongle or inverter to stop charging."
+        },
+        "reset_slot": {
+          "name": "Reset schedule slot",
+          "description": "Optional AC charge schedule slot (1, 2, or 3) to reset to 00:00-00:00."
+        }
+      }
     }
   }
 }
