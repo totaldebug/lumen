@@ -53,3 +53,66 @@ async def test_inverter_model_and_firmware(hass: HomeAssistant, setup_lumen: Moc
     """Model and firmware are decoded from hold registers 7-10."""
     assert hass.states.get("sensor.lumen_inverter_model").state == "LXP-LB-EU 7K"
     assert hass.states.get("sensor.lumen_firmware_version").state == "EAAB-1010"
+
+
+async def test_fault_and_warning_text_sensors(hass: HomeAssistant, setup_lumen: MockConfigEntry) -> None:
+    """Active Fault and Active Warning sensors decode bitmasks to human-readable text."""
+    coordinator = setup_lumen.runtime_data
+
+    coordinator.data["fault_code"] = 0
+    coordinator.data["warning_code"] = 0
+    coordinator.async_update_listeners()
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.lumen_active_fault_text").state == "None"
+    assert hass.states.get("sensor.lumen_active_warning_text").state == "None"
+
+    coordinator.data["fault_code"] = (1 << 12) | (1 << 21)
+    coordinator.data["warning_code"] = 1 << 16
+    coordinator.async_update_listeners()
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.lumen_active_fault_text").state == "UPS short circuit, PV overvoltage"
+    assert hass.states.get("sensor.lumen_active_warning_text").state == "No grid connection"
+
+
+async def test_inverter_time_disabled_by_default_and_decodes(hass: HomeAssistant, setup_lumen: MockConfigEntry) -> None:
+    """Inverter Time is registered disabled by default and decodes hold registers 12-14."""
+    from homeassistant.helpers import entity_registry as er
+    from luxmodbus import RegisterBank
+
+    ent_reg = er.async_get(hass)
+    entry = ent_reg.async_get("sensor.lumen_inverter_time")
+    assert entry is not None
+    assert entry.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+
+    coordinator = setup_lumen.runtime_data
+    coordinator._raw[RegisterBank.HOLD][12] = 26 | (12 << 8)
+    coordinator._raw[RegisterBank.HOLD][13] = 7 | (18 << 8)
+    coordinator._raw[RegisterBank.HOLD][14] = 30 | (45 << 8)
+    decoded = coordinator._decode()
+    assert decoded["inverter_time"] == "2026-12-07 18:30:45"
+
+
+async def test_load_percentage_and_home_consumption_calculated(
+    hass: HomeAssistant, setup_lumen: MockConfigEntry
+) -> None:
+    """Load Percentage scales by rated power (5000W) and Home Consumption uses energy balance."""
+    coordinator = setup_lumen.runtime_data
+    coordinator.data["status"] = 4
+    coordinator.data["home_consumption"] = 2500
+    coordinator.data["energy_from_grid_today"] = 5.0
+    coordinator.data["inverter_energy_today"] = 8.0
+    coordinator.data["eps_energy_today"] = 0.0
+    coordinator.data["ac_charge_energy_today"] = 2.0
+    coordinator.data["energy_to_grid_today"] = 1.5
+    coordinator.async_update_listeners()
+    await hass.async_block_till_done()
+
+    assert float(hass.states.get("sensor.lumen_load_percentage").state) == 50.0
+    assert float(hass.states.get("sensor.lumen_home_consumption_today_calculated").state) == 9.5
+
+    # Off-grid (status 64) uses power_to_eps instead of home_consumption.
+    coordinator.data["status"] = 64
+    coordinator.data["power_to_eps"] = 1000
+    coordinator.async_update_listeners()
+    await hass.async_block_till_done()
+    assert float(hass.states.get("sensor.lumen_load_percentage").state) == 20.0

@@ -9,10 +9,10 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from luxmodbus import FLAG_REGISTERS, FlagDef
 
 from .coordinator import LumenCoordinator
+from .entity import LumenEntity
 
 
 async def async_setup_entry(
@@ -29,10 +29,9 @@ async def async_setup_entry(
     )
 
 
-class LumenSwitch(CoordinatorEntity[LumenCoordinator], SwitchEntity):
+class LumenSwitch(LumenEntity, SwitchEntity):
     """A single bit of a flag register surfaced as a switch."""
 
-    _attr_has_entity_name = True
     _attr_entity_category = EntityCategory.CONFIG
 
     def __init__(self, coordinator: LumenCoordinator, address: int, flag: FlagDef) -> None:
@@ -42,7 +41,7 @@ class LumenSwitch(CoordinatorEntity[LumenCoordinator], SwitchEntity):
         self._flag = flag
         self._attr_name = flag.name
         self._attr_unique_id = f"{coordinator.serial_id}_{flag.key}"
-        self._attr_device_info = coordinator.device_info
+        self._attr_device_info = coordinator.device_info_for_key(flag.key)
         self._attr_entity_registry_enabled_default = flag.enabled_default
 
     @property
@@ -50,6 +49,10 @@ class LumenSwitch(CoordinatorEntity[LumenCoordinator], SwitchEntity):
         """Return whether the flag bit is set, or None if not yet read."""
         value = self.coordinator.data.get(self._flag.key)
         return bool(value) if value is not None else None
+
+    def _state_fingerprint(self) -> tuple[bool | None]:
+        """Fingerprint the switch state to skip unchanged HA state writes."""
+        return (self.is_on,)
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Set the flag bit."""

@@ -4,8 +4,8 @@ Owns the refresh cycle, holds the decoded register state, and pushes updates to
 entities. In **client mode** it actively polls the dongle (sends READ_INPUT /
 READ_HOLD requests in blocks and collects the responses); in **server mode** it
 works off the frames the dongle pushes. It also exposes write methods for the
-number and switch platforms. Framing, the register map and discovery all come
-from the Home-Assistant-free ``luxmodbus`` library.
+number, switch, select, and time platforms. Framing, the register map and
+discovery all come from the Home-Assistant-free ``luxmodbus`` library.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity import DeviceInfo
@@ -23,7 +24,12 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 from luxmodbus import (
+    BATTERY_INFO_REGISTER_COUNT,
+    BATTERY_INFO_START_REGISTER,
     FLAG_REGISTERS,
+    SCHEDULE_7DAY_HOLD_END,
+    SCHEDULE_7DAY_HOLD_START,
+    ButtonRegister,
     DataFrame,
     DeviceFunction,
     DiscoveryStore,
@@ -31,29 +37,70 @@ from luxmodbus import (
     Frame,
     ProtocolError,
     RegisterBank,
+    SelectRegister,
     TcpFunction,
     Transport,
     TransportError,
     UnknownRegister,
+    decode_battery_blocks,
     decode_firmware_version,
     decode_flags,
     decode_holds,
     decode_inputs,
+    decode_inverter_time,
     decode_model,
     decode_read_response,
+    encode_button_press,
+    extract_battery_raw_blocks,
+    is_hold_data_sane,
     set_flag,
+    set_select,
 )
 
-from .const import DEFAULT_SCAN_INTERVAL, DISCOVERY_SAVE_DELAY, DOMAIN, MANUFACTURER, STORAGE_VERSION
+from .const import (
+    BATTERY_BACKOFF_POLL_EVERY,
+    BATTERY_EMPTY_POLLS_BEFORE_BACKOFF,
+    CONF_BATTERY_ENTITIES,
+    CONF_BATTERY_VOLTAGE_CLASS,
+    CONF_CONNECTION_RETRIES,
+    CONF_ENABLE_7DAY_SCHEDULES,
+    CONF_ENABLE_DEVICE_GROUPING,
+    CONF_POLL_INTERVAL,
+    CONF_RATED_POWER,
+    CONF_READ_ONLY,
+    CONF_REGISTER_BLOCK_SIZE,
+    DEFAULT_BATTERY_ENTITIES,
+    DEFAULT_BATTERY_VOLTAGE_CLASS,
+    DEFAULT_CONNECTION_RETRIES,
+    DEFAULT_ENABLE_7DAY_SCHEDULES,
+    DEFAULT_ENABLE_DEVICE_GROUPING,
+    DEFAULT_RATED_POWER,
+    DEFAULT_READ_ONLY,
+    DEFAULT_REGISTER_BLOCK_SIZE,
+    DEFAULT_SCAN_INTERVAL,
+    DISCOVERY_SAVE_DELAY,
+    DOMAIN,
+    HOLD_REGISTER_POLL_EVERY,
+    MANUFACTURER,
+    MAX_CACHED_DATA_FAILURES,
+    RECOVERY_ESCALATION_HIGH,
+    RECOVERY_ESCALATION_MEDIUM,
+    RECOVERY_INTERVAL_HIGH,
+    RECOVERY_INTERVAL_INITIAL,
+    RECOVERY_INTERVAL_MEDIUM,
+    RECOVERY_MODE_THRESHOLD,
+    STORAGE_VERSION,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
 # Listener notified with the registers discovered in a single ingest.
 type DiscoveryListener = Callable[[list[UnknownRegister]], None]
 
-# (start, count) blocks covering the full mapped register space: input ends at
-# 232 (smart_load_power) so it is polled across 0-239; hold ends at 259 (the
-# generator schedule times) so it is polled across 0-279.
+# Mapped register ranges: input ends at 232 (smart_load_power) -> 0-239;
+# hold ends at 259 (generator schedule times) -> 0-279.
+INPUT_REGISTER_END = 240
+HOLD_REGISTER_END = 280
 READ_BLOCKS_INPUT: tuple[tuple[int, int], ...] = ((0, 40), (40, 40), (80, 40), (120, 40), (160, 40), (200, 40))
 READ_BLOCKS_HOLD: tuple[tuple[int, int], ...] = (
     (0, 40),
@@ -68,6 +115,9 @@ RESPONSE_TIMEOUT = 10.0
 # Per-block timeout for the regular poll: blocks are polled sequentially, so keep
 # this short enough that a slow/unresponsive block does not stall the whole cycle.
 POLL_BLOCK_TIMEOUT = 3.0
+# Timeout and retry delay for waiting on a single-write acknowledgement.
+WRITE_ACK_TIMEOUT = 5.0
+WRITE_RETRY_DELAY = 0.5
 # A discovery sweep reads well past the known map; unsupported ranges simply
 # time out, so use a short per-block timeout to keep the whole sweep snappy.
 SWEEP_TIMEOUT = 3.0
@@ -85,6 +135,32 @@ _FUNCTION_FOR: dict[RegisterBank, DeviceFunction] = {
 type LumenData = dict[str, float | int | bool | str]
 
 
+def _build_read_blocks(end: int, block_size: int, *, start: int = 0) -> tuple[tuple[int, int], ...]:
+    """Partition ``[start, end)`` into ``(block_start, count)`` blocks of at most ``block_size``."""
+    return tuple((addr, min(block_size, end - addr)) for addr in range(start, end, block_size))
+
+
+def device_group_for_key(key: str) -> str | None:
+    """Return the logical sub-device group name for an entity key, or None for the main inverter."""
+    if key.startswith(("pv", "solar_")):
+        return "PV"
+    if "smart_load" in key:
+        return "Smart Load"
+    if "ac_couple" in key:
+        return "AC Coupling"
+    if key.startswith(("eps_", "power_to_eps", "off_grid_eps")) or "eps" in key:
+        return "EPS"
+    if key.startswith(("gen_", "generator_")) or "gen_" in key:
+        return "Generator"
+    if key.startswith(("bat_", "battery_", "bms_", "soc", "soh", "float_charge", "lead_acid", "charge_", "discharge_")):
+        return "Battery"
+    if any(tok in key for tok in ("grid", "feed_in", "export", "peak_shaving", "freq_derate", "g100", "phase")):
+        return "Grid"
+    if any(tok in key for tok in ("_start", "_end")):
+        return "Schedules"
+    return None
+
+
 class LumenCoordinator(DataUpdateCoordinator[LumenData]):
     """Polls (or receives) inverter data, decodes it, and writes settings."""
 
@@ -97,22 +173,97 @@ class LumenCoordinator(DataUpdateCoordinator[LumenData]):
         client_mode: bool,
         dongle_serial: bytes,
         inverter_serial: bytes,
+        poll_interval: int | None = None,
+        block_size: int | None = None,
+        connection_retries: int | None = None,
+        rated_power: int | None = None,
+        battery_entities: str | None = None,
+        read_only: bool | None = None,
+        enable_device_grouping: bool | None = None,
+        battery_voltage_class: int | None = None,
+        enable_7day_schedules: bool | None = None,
     ) -> None:
+        settings = {**entry.data, **entry.options}
+        resolved_poll_interval = int(
+            poll_interval if poll_interval is not None else settings.get(CONF_POLL_INTERVAL, DEFAULT_SCAN_INTERVAL)
+        )
+        self._block_size = int(
+            block_size
+            if block_size is not None
+            else settings.get(CONF_REGISTER_BLOCK_SIZE, DEFAULT_REGISTER_BLOCK_SIZE)
+        )
+        self._connection_retries = int(
+            connection_retries
+            if connection_retries is not None
+            else settings.get(CONF_CONNECTION_RETRIES, DEFAULT_CONNECTION_RETRIES)
+        )
+        self._rated_power = int(
+            rated_power if rated_power is not None else settings.get(CONF_RATED_POWER, DEFAULT_RATED_POWER)
+        )
+        self._read_only = bool(read_only if read_only is not None else settings.get(CONF_READ_ONLY, DEFAULT_READ_ONLY))
+        self._enable_device_grouping = bool(
+            enable_device_grouping
+            if enable_device_grouping is not None
+            else settings.get(CONF_ENABLE_DEVICE_GROUPING, DEFAULT_ENABLE_DEVICE_GROUPING)
+        )
+        self._battery_voltage_class = int(
+            battery_voltage_class
+            if battery_voltage_class is not None
+            else settings.get(CONF_BATTERY_VOLTAGE_CLASS, DEFAULT_BATTERY_VOLTAGE_CLASS)
+        )
+        self._enable_7day_schedules = bool(
+            enable_7day_schedules
+            if enable_7day_schedules is not None
+            else settings.get(CONF_ENABLE_7DAY_SCHEDULES, DEFAULT_ENABLE_7DAY_SCHEDULES)
+        )
+        raw_bat_cfg = (
+            battery_entities
+            if battery_entities is not None
+            else str(settings.get(CONF_BATTERY_ENTITIES, DEFAULT_BATTERY_ENTITIES))
+        )
+        bat_tokens = [tok.strip() for tok in raw_bat_cfg.split(",") if tok.strip()]
+        self._request_battery_data = bool(bat_tokens) and "none" not in {t.lower() for t in bat_tokens}
+        self._battery_auto = "auto" in {t.lower() for t in bat_tokens}
+        self._explicit_battery_serials: frozenset[str] = frozenset(
+            t for t in bat_tokens if t.lower() not in ("none", "auto")
+        )
+        self._base_update_interval = timedelta(seconds=resolved_poll_interval)
+        self._input_blocks = _build_read_blocks(INPUT_REGISTER_END, self._block_size)
+        hold_blocks = list(_build_read_blocks(HOLD_REGISTER_END, self._block_size))
+        if self._enable_7day_schedules:
+            hold_blocks.extend(
+                _build_read_blocks(SCHEDULE_7DAY_HOLD_END, self._block_size, start=SCHEDULE_7DAY_HOLD_START)
+            )
+        self._hold_blocks = tuple(hold_blocks)
+        self.loaded_platforms: list[Platform] = []
+
         super().__init__(
             hass,
             _LOGGER,
             name=DOMAIN,
             config_entry=entry,
-            update_interval=timedelta(seconds=DEFAULT_SCAN_INTERVAL) if client_mode else None,
+            update_interval=self._base_update_interval if client_mode else None,
         )
         self._transport = transport
         self._client_mode = client_mode
         self._dongle = dongle_serial
         self._serial = inverter_serial
         self._raw: dict[RegisterBank, dict[int, int]] = {RegisterBank.INPUT: {}, RegisterBank.HOLD: {}}
+        self._raw_battery: dict[int, int] = {}
+        self.batteries: dict[str, dict[str, float | int | str]] = {}
         self.last_received: datetime | None = None
         self._pending: set[tuple[int, int]] = set()
         self._received = asyncio.Event()
+        self._write_lock = asyncio.Lock()
+        self._poll_count = 0
+        self._hold_poll_count = 0
+        self._polls_since_hold = 0
+        self._force_hold_poll = True  # First poll must always read settings.
+        self._battery_empty_polls = 0
+        self._battery_backoff_counter = 0
+        self._failed_updates = 0
+        self._is_recovering = False
+        self._rejected_corrupt_frames = 0
         self.discovery = DiscoveryStore.from_registers()
         self.serial_id = dongle_serial.decode("ascii", "replace")
         self.inverter_id = inverter_serial.decode("ascii", "replace")
@@ -136,6 +287,136 @@ class LumenCoordinator(DataUpdateCoordinator[LumenData]):
             via_device=(DOMAIN, self.serial_id),
         )
         self._unsubscribe = transport.on_frame(self._on_frame)
+
+    @property
+    def failed_updates(self) -> int:
+        """Return the number of consecutive failed polls."""
+        return self._failed_updates
+
+    @property
+    def is_recovering(self) -> bool:
+        """Return True while the coordinator is on the recovery retry schedule."""
+        return self._is_recovering
+
+    @property
+    def poll_count(self) -> int:
+        """Return the total number of completed client-mode polls."""
+        return self._poll_count
+
+    @property
+    def hold_poll_count(self) -> int:
+        """Return the number of polls that included hold registers."""
+        return self._hold_poll_count
+
+    @property
+    def rejected_corrupt_frames(self) -> int:
+        """Return the number of hold-register frames rejected by sanity validation."""
+        return self._rejected_corrupt_frames
+
+    @property
+    def block_size(self) -> int:
+        """Return the configured Modbus register block size."""
+        return self._block_size
+
+    @property
+    def connection_retries(self) -> int:
+        """Return the configured number of write/connection retry attempts."""
+        return self._connection_retries
+
+    @property
+    def rated_power(self) -> int:
+        """Return the configured inverter rated power in watts."""
+        return self._rated_power
+
+    @property
+    def read_only(self) -> bool:
+        """Return True if the integration is configured in read-only mode."""
+        return self._read_only
+
+    @property
+    def enable_device_grouping(self) -> bool:
+        """Return True if entities should be grouped into functional sub-devices."""
+        return self._enable_device_grouping
+
+    @property
+    def battery_voltage_class(self) -> int:
+        """Return the configured battery system voltage class (12, 24, or 48)."""
+        return self._battery_voltage_class
+
+    @property
+    def enable_7day_schedules(self) -> bool:
+        """Return True if 7-day scheduling registers (500-723) are enabled."""
+        return self._enable_7day_schedules
+
+    def device_info_for_key(self, key: str, *, group: str | None = None) -> DeviceInfo:
+        """Return the DeviceInfo for ``key`` (sub-device if grouping is enabled, else inverter)."""
+        if not self._enable_device_grouping:
+            return self.device_info
+        resolved_group = group if group is not None else device_group_for_key(key)
+        if resolved_group is None:
+            return self.device_info
+        slug = resolved_group.lower().replace(" ", "_")
+        return DeviceInfo(
+            identifiers={(DOMAIN, f"{self.inverter_id}_{slug}")},
+            name=f"{self.device_info['name']} {resolved_group}",
+            manufacturer=MANUFACTURER,
+            model=f"LuxPower Inverter ({resolved_group})",
+            via_device=(DOMAIN, self.inverter_id),
+        )
+
+    @property
+    def battery_auto_discover(self) -> bool:
+        """Return True if per-battery BMS auto-discovery is enabled."""
+        return self._battery_auto
+
+    @property
+    def explicit_battery_serials(self) -> frozenset[str]:
+        """Return explicitly configured battery serial numbers."""
+        return self._explicit_battery_serials
+
+    def battery_device_info(self, serial: str) -> DeviceInfo:
+        """Build DeviceInfo for a BMS battery sub-device nested under the inverter."""
+        return DeviceInfo(
+            identifiers={(DOMAIN, f"{self.inverter_id}_battery_{serial}")},
+            name=f"{self.device_info['name']} Battery {serial}",
+            manufacturer=MANUFACTURER,
+            model="LuxPower Battery",
+            serial_number=serial,
+            via_device=(DOMAIN, self.inverter_id),
+        )
+
+    def battery_raw_snapshot(self) -> dict[str, dict[int, int]]:
+        """Return raw per-battery register offsets for diagnostics."""
+        return extract_battery_raw_blocks(self._raw_battery)
+
+    def raw_input_snapshot(self) -> dict[int, int]:
+        """Return a shallow copy of the raw input registers for diagnostics."""
+        return dict(self._raw[RegisterBank.INPUT])
+
+    def raw_hold_snapshot(self) -> dict[int, int]:
+        """Return a shallow copy of the raw hold registers for diagnostics."""
+        return dict(self._raw[RegisterBank.HOLD])
+
+    def raw_snapshot(self) -> dict[str, dict[int, int]]:
+        """Return copies of both input and hold raw register maps for diagnostics."""
+        return {
+            "input": self.raw_input_snapshot(),
+            "hold": self.raw_hold_snapshot(),
+        }
+
+    def stats(self) -> dict[str, int | bool | str | None]:
+        """Return coordinator health and polling statistics for diagnostics."""
+        return {
+            "client_mode": self._client_mode,
+            "block_size": self._block_size,
+            "connection_retries": self._connection_retries,
+            "poll_count": self._poll_count,
+            "hold_poll_count": self._hold_poll_count,
+            "failed_updates": self._failed_updates,
+            "is_recovering": self._is_recovering,
+            "rejected_corrupt_frames": self._rejected_corrupt_frames,
+            "last_received": self.last_received.isoformat() if self.last_received is not None else None,
+        }
 
     async def async_setup(self) -> None:
         """Load persisted discovery state and establish the transport connection."""
@@ -178,6 +459,10 @@ class LumenCoordinator(DataUpdateCoordinator[LumenData]):
         firmware = decode_firmware_version(hold)
         if firmware is not None:
             data["firmware_version"] = firmware
+        inverter_dt = decode_inverter_time(hold)
+        if inverter_dt is not None:
+            data["inverter_time"] = inverter_dt.strftime("%Y-%m-%d %H:%M:%S")
+        self.batteries = decode_battery_blocks(self._raw_battery)
         return data
 
     def _wrap(self, data_frame: DataFrame) -> bytes:
@@ -213,7 +498,7 @@ class LumenCoordinator(DataUpdateCoordinator[LumenData]):
     def _on_frame(self, raw: bytes) -> None:
         """Decode an incoming frame and ingest any read response."""
         data_frame = self._parse_data_frame(raw)
-        if data_frame is None:
+        if data_frame is None or data_frame.is_error:
             return
         bank = _BANK_FOR.get(data_frame.device_function)
         if bank is None:
@@ -224,18 +509,88 @@ class LumenCoordinator(DataUpdateCoordinator[LumenData]):
 
     def _ingest(self, bank: RegisterBank, data_frame: DataFrame) -> None:
         """Merge a read response into the raw store for ``bank`` and feed discovery."""
-        store = self._raw[bank]
-        self.last_received = dt_util.utcnow()
         values = decode_read_response(data_frame)
-        store.update(values)
-        discovered = self.discovery.observe_many(bank, values)
-        if discovered:
-            self._discovery_store.async_delay_save(self.discovery.to_dict, DISCOVERY_SAVE_DELAY)
-            for listener in list(self._discovery_listeners):
-                listener(discovered)
+        if bank is RegisterBank.INPUT and data_frame.register >= BATTERY_INFO_START_REGISTER:
+            self.last_received = dt_util.utcnow()
+            self._raw_battery.update(values)
+        elif bank is RegisterBank.HOLD and not is_hold_data_sane(values):
+            self._rejected_corrupt_frames += 1
+            _LOGGER.warning(
+                "discarding corrupt hold register frame starting at %s (invalid packed time value)",
+                data_frame.register,
+            )
+        else:
+            store = self._raw[bank]
+            self.last_received = dt_util.utcnow()
+            store.update(values)
+            discovered = self.discovery.observe_many(bank, values)
+            if discovered:
+                self._discovery_store.async_delay_save(self.discovery.to_dict, DISCOVERY_SAVE_DELAY)
+                for listener in list(self._discovery_listeners):
+                    listener(discovered)
         self._pending.discard((data_frame.device_function, data_frame.register))
         if not self._pending:
             self._received.set()
+
+    def _should_poll_battery(self) -> bool:
+        """Return True if the 5000+ BMS battery block should be polled on this cycle."""
+        if not self._request_battery_data or self._block_size < BATTERY_INFO_REGISTER_COUNT:
+            return False
+        if self._raw[RegisterBank.INPUT].get(96, 0) <= 0 and not self._explicit_battery_serials:
+            return False
+        if self._explicit_battery_serials or self._battery_empty_polls < BATTERY_EMPTY_POLLS_BEFORE_BACKOFF:
+            return True
+        self._battery_backoff_counter += 1
+        if self._battery_backoff_counter >= BATTERY_BACKOFF_POLL_EVERY:
+            self._battery_backoff_counter = 0
+            return True
+        return False
+
+    def _record_battery_poll_result(self, got_data: bool) -> None:
+        """Update empty-poll backoff state for auto-discovered BMS battery blocks."""
+        if got_data:
+            self._battery_empty_polls = 0
+            self._battery_backoff_counter = 0
+        else:
+            self._battery_empty_polls += 1
+
+    def _should_poll_hold(self) -> bool:
+        """Return True if hold (settings) registers should be polled on this cycle."""
+        return self._force_hold_poll or self._polls_since_hold >= HOLD_REGISTER_POLL_EVERY
+
+    def _register_failure(self) -> None:
+        """Record a failed poll and escalate to adaptive recovery intervals if needed."""
+        self._failed_updates += 1
+        if self._failed_updates < RECOVERY_MODE_THRESHOLD:
+            return
+        recovery_interval = RECOVERY_INTERVAL_INITIAL
+        if self._failed_updates > RECOVERY_ESCALATION_MEDIUM:
+            recovery_interval = RECOVERY_INTERVAL_MEDIUM
+        if self._failed_updates > RECOVERY_ESCALATION_HIGH:
+            recovery_interval = RECOVERY_INTERVAL_HIGH
+        if not self._is_recovering:
+            self._is_recovering = True
+            _LOGGER.warning("Connection lost; entering recovery mode (polling every %ss)", recovery_interval)
+        new_interval = timedelta(seconds=recovery_interval)
+        if self.update_interval != new_interval:
+            self.update_interval = new_interval
+
+    def _handle_poll_failure(self, reason: str) -> LumenData:
+        """Keep cached data across brief blips; raise UpdateFailed once the window expires."""
+        self._register_failure()
+        if (
+            self._raw[RegisterBank.INPUT]
+            and self._raw[RegisterBank.HOLD]
+            and self._failed_updates <= MAX_CACHED_DATA_FAILURES
+        ):
+            _LOGGER.warning(
+                "%s; returning cached data (%s/%s before entities become unavailable)",
+                reason,
+                self._failed_updates,
+                MAX_CACHED_DATA_FAILURES,
+            )
+            return self._decode()
+        raise UpdateFailed(reason)
 
     async def _async_update_data(self) -> LumenData:
         """Poll the inverter (client mode) or return the latest pushed state."""
@@ -243,30 +598,78 @@ class LumenCoordinator(DataUpdateCoordinator[LumenData]):
             return self._decode()
 
         if not self._transport.is_connected:
-            raise UpdateFailed("transport is not connected")
+            return self._handle_poll_failure("transport is not connected")
 
-        requests = [(DeviceFunction.READ_INPUT, start, count) for start, count in READ_BLOCKS_INPUT]
-        requests += [(DeviceFunction.READ_HOLD, start, count) for start, count in READ_BLOCKS_HOLD]
+        poll_hold = self._should_poll_hold()
+        requests = [(DeviceFunction.READ_INPUT, start, count) for start, count in self._input_blocks]
+        if poll_hold:
+            requests += [(DeviceFunction.READ_HOLD, start, count) for start, count in self._hold_blocks]
+
         # The dongle is a single-transaction Modbus bridge: pipelining the whole
         # burst makes it drop responses (e.g. the hold 120-159 block), so poll one
         # block at a time, waiting for each response before sending the next.
         missing: list[tuple[int, int]] = []
+        received_any = False
         for function, start, count in requests:
             self._pending = {(function, start)}
             self._received.clear()
             try:
                 await self._transport.send(self._read_frame(function, start, count))
             except TransportError as err:
-                raise UpdateFailed(f"failed to send read request: {err}") from err
+                if poll_hold:
+                    self._force_hold_poll = True
+                return self._handle_poll_failure(f"failed to send read request: {err}")
             try:
                 async with asyncio.timeout(POLL_BLOCK_TIMEOUT):
                     await self._received.wait()
+                received_any = True
             except TimeoutError:
                 missing.append((function, start))
 
+        if not received_any:
+            if poll_hold:
+                self._force_hold_poll = True
+            return self._handle_poll_failure("no response from inverter")
+
+        # Poll per-battery BMS 5000+ block after regular input registers so we
+        # already know battery_count (input register 96).
+        if self._should_poll_battery():
+            self._pending = {(DeviceFunction.READ_INPUT, BATTERY_INFO_START_REGISTER)}
+            self._received.clear()
+            got_bat = False
+            try:
+                await self._transport.send(
+                    self._read_frame(
+                        DeviceFunction.READ_INPUT, BATTERY_INFO_START_REGISTER, BATTERY_INFO_REGISTER_COUNT
+                    )
+                )
+                async with asyncio.timeout(POLL_BLOCK_TIMEOUT):
+                    await self._received.wait()
+                got_bat = bool(decode_battery_blocks(self._raw_battery))
+            except (TransportError, TimeoutError):
+                _LOGGER.debug("battery 5000+ block poll did not return data")
+            self._record_battery_poll_result(got_bat)
+
+        self._poll_count += 1
+        self._failed_updates = 0
+        if self._is_recovering:
+            _LOGGER.info("Connection recovered; resuming normal polling interval.")
+            self._is_recovering = False
+            self.update_interval = self._base_update_interval
+
+        if poll_hold:
+            hold_missing = any(fn == DeviceFunction.READ_HOLD for fn, _ in missing)
+            self._hold_poll_count += 1
+            if hold_missing:
+                # Some settings blocks timed out; retry settings on the next poll.
+                self._force_hold_poll = True
+            else:
+                self._force_hold_poll = False
+                self._polls_since_hold = 0
+        else:
+            self._polls_since_hold += 1
+
         if missing:
-            if not self._raw[RegisterBank.INPUT] and not self._raw[RegisterBank.HOLD]:
-                raise UpdateFailed("no response from inverter") from None
             _LOGGER.debug("partial response; missing blocks: %s", missing)
 
         return self._decode()
@@ -293,7 +696,7 @@ class LumenCoordinator(DataUpdateCoordinator[LumenData]):
         def _await_response(raw: bytes) -> None:
             """Resolve the future when the response covering ``start`` arrives."""
             data_frame = self._parse_data_frame(raw)
-            if data_frame is None or _BANK_FOR.get(data_frame.device_function) is not bank:
+            if data_frame is None or data_frame.is_error or _BANK_FOR.get(data_frame.device_function) is not bank:
                 return
             words = len(data_frame.value) // 2
             if data_frame.register <= start < data_frame.register + words and not future.done():
@@ -337,18 +740,118 @@ class LumenCoordinator(DataUpdateCoordinator[LumenData]):
             await self._request_and_wait(function, start, SWEEP_BLOCK, timeout=SWEEP_TIMEOUT)
         return self.discovery.count()
 
-    async def async_write_register(self, register: int, value: int) -> None:
-        """Write a single hold register, then optimistically reflect the change."""
-        if not self._transport.is_connected:
-            raise HomeAssistantError("inverter is not connected")
+    async def _send_write_and_wait_ack(self, register: int, expected: int) -> DataFrame | None:
+        """Send a single-write frame and wait for its matching ACK or exception frame."""
+        future: asyncio.Future[DataFrame] = self.hass.loop.create_future()
+
+        def _await_ack(raw: bytes) -> None:
+            """Resolve when the write echo or Modbus exception for ``register`` arrives."""
+            data_frame = self._parse_data_frame(raw)
+            if data_frame is None or future.done():
+                return
+            if data_frame.base_function == DeviceFunction.WRITE_SINGLE and data_frame.register == register:
+                future.set_result(data_frame)
+
+        unsubscribe = self._transport.on_frame(_await_ack)
         try:
-            await self._transport.send(self._write_frame(register, value))
+            await self._transport.send(self._write_frame(register, expected))
+            async with asyncio.timeout(WRITE_ACK_TIMEOUT):
+                return await future
         except TransportError as err:
             raise HomeAssistantError(f"failed to write register {register}: {err}") from err
-        self._raw[RegisterBank.HOLD][register] = value & 0xFFFF
-        self.async_set_updated_data(self._decode())
+        except TimeoutError:
+            return None
+        finally:
+            unsubscribe()
+
+    async def _async_reread_hold_block(self, register: int) -> None:
+        """Re-read the hold block containing ``register`` so sibling registers stay in sync."""
+        if register < HOLD_REGISTER_END:
+            block_start = (register // self._block_size) * self._block_size
+            count = min(self._block_size, HOLD_REGISTER_END - block_start)
+        else:
+            block_start = register
+            count = 1
+        values = await self._request_and_wait(DeviceFunction.READ_HOLD, block_start, count, timeout=POLL_BLOCK_TIMEOUT)
+        if values is None:
+            _LOGGER.debug("post-write re-read of hold block %s timed out; scheduling hold refresh", block_start)
+            self._force_hold_poll = True
+
+    async def _async_write_register_locked(self, register: int, value: int) -> None:
+        """Write a single hold register, verify its ACK, and re-read its block (caller holds lock)."""
+        if not self._transport.is_connected:
+            raise HomeAssistantError("inverter is not connected")
+        expected = value & 0xFFFF
+        for attempt in range(self._connection_retries):
+            if attempt > 0:
+                await asyncio.sleep(WRITE_RETRY_DELAY)
+            ack = await self._send_write_and_wait_ack(register, expected)
+            if ack is None:
+                _LOGGER.warning(
+                    "write attempt %s/%s for register %s timed out waiting for acknowledgement",
+                    attempt + 1,
+                    self._connection_retries,
+                    register,
+                )
+                continue
+            if ack.is_error:
+                # Inverter understood the write and refused it; retrying will not help.
+                raise HomeAssistantError(
+                    f"Inverter rejected write of {expected} to register {register}: {ack.exception_message}"
+                )
+            echoed = decode_read_response(ack).get(register)
+            if echoed == expected:
+                self._raw[RegisterBank.HOLD][register] = expected
+                await self._async_reread_hold_block(register)
+                # Publish without async_set_updated_data() so frequent writes do
+                # not keep resetting the periodic polling timer.
+                self.data = self._decode()
+                self.async_update_listeners()
+                return
+            _LOGGER.warning(
+                "write attempt %s/%s for register %s confirmation mismatch (sent=%s received=%s)",
+                attempt + 1,
+                self._connection_retries,
+                register,
+                expected,
+                echoed,
+            )
+        raise HomeAssistantError(
+            f"failed to confirm write to register {register} after {self._connection_retries} attempts"
+        )
+
+    async def async_write_register(self, register: int, value: int) -> None:
+        """Write a single hold register, confirm the ACK, and refresh its hold block."""
+        async with self._write_lock:
+            await self._async_write_register_locked(register, value)
 
     async def async_set_flag(self, address: int, flag: FlagDef, on: bool) -> None:
-        """Set or clear one bit of a flag register via read-modify-write."""
-        current = self._raw[RegisterBank.HOLD].get(address, 0)
-        await self.async_write_register(address, set_flag(current, flag, on))
+        """Set or clear one bit of a flag register via serialized read-modify-write."""
+        async with self._write_lock:
+            current = self._raw[RegisterBank.HOLD].get(address)
+            if current is None:
+                raise HomeAssistantError(
+                    f"Cannot write '{flag.name}': register {address} has not been read from the inverter yet."
+                )
+            await self._async_write_register_locked(address, set_flag(current, flag, on))
+
+    async def async_set_select(self, register: SelectRegister, option: str) -> None:
+        """Write a select option via serialized read-modify-write."""
+        async with self._write_lock:
+            current = self._raw[RegisterBank.HOLD].get(register.address)
+            if current is None:
+                raise HomeAssistantError(
+                    f"Cannot write '{register.name}': register {register.address} "
+                    "has not been read from the inverter yet."
+                )
+            await self._async_write_register_locked(register.address, set_select(current, register, option))
+
+    async def async_press_button(self, button: ButtonRegister) -> None:
+        """Execute a momentary button action against its hold register."""
+        async with self._write_lock:
+            current = self._raw[RegisterBank.HOLD].get(button.address)
+            if button.needs_current and current is None:
+                raise HomeAssistantError(
+                    f"Cannot press '{button.name}': register {button.address} has not been read from the inverter yet."
+                )
+            await self._async_write_register_locked(button.address, encode_button_press(current or 0, button))
