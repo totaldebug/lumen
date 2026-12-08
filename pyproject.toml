@@ -18,7 +18,7 @@ dev = [
     "mypy>=2.1.0",
     "pre-commit>=3.7.1",
     "interrogate>=1.7.0",
-    "nox>=2026.4.10",
+    "nox>=2026.10.20",
     "luxmodbus",
 ]
 
