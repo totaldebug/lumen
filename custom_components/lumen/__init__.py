@@ -150,9 +150,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: LumenConfigEntry) -> boo
 
     # Register the dongle (gateway) and main inverter devices explicitly so
     # sub-device via_device links always resolve regardless of platform load order.
-    dev_reg = dr.async_get(hass)
-    dev_reg.async_get_or_create(config_entry_id=entry.entry_id, **coordinator.dongle_device_info)
-    dev_reg.async_get_or_create(config_entry_id=entry.entry_id, **coordinator.device_info)
+    coordinator.register_devices(entry.entry_id)
 
     parallel_group_name = str(settings.get(CONF_PARALLEL_GROUP, DEFAULT_PARALLEL_GROUP)).strip()
     if parallel_group_name:

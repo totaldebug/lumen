@@ -161,3 +161,71 @@ async def test_parallel_group_setup_and_unload(hass: HomeAssistant) -> None:
     assert await hass.config_entries.async_unload(entry2.entry_id)
     await hass.async_block_till_done()
     assert get_parallel_group(hass, "Main Stack") is None
+
+
+def test_device_info_as_dict_prefers_as_dict_method() -> None:
+    """Dataclass-style DeviceInfo (HA 2026.11+) is converted via .as_dict() without dict unpacking."""
+    from custom_components.lumen.coordinator import _device_info_as_dict
+
+    class _FakeDataclassDeviceInfo:
+        def as_dict(self) -> dict[str, object]:
+            return {"identifiers": {(DOMAIN, "ABC")}, "name": "Lumen"}
+
+    assert _device_info_as_dict(_FakeDataclassDeviceInfo()) == {  # type: ignore[arg-type]
+        "identifiers": {(DOMAIN, "ABC")},
+        "name": "Lumen",
+    }
+    assert _device_info_as_dict({"identifiers": {(DOMAIN, "XYZ")}, "name": "Legacy"}) == {
+        "identifiers": {(DOMAIN, "XYZ")},
+        "name": "Legacy",
+    }
+
+
+def test_build_device_info_uses_via_device_id_when_supported() -> None:
+    """When HA supports via_device_id, _build_device_info emits via_device_id instead of via_device."""
+    from custom_components.lumen import coordinator as coord_mod
+
+    with (
+        patch.object(coord_mod, "_SUPPORTS_VIA_DEVICE_ID", True),
+        patch.object(coord_mod, "DeviceInfo", side_effect=lambda **kw: kw),
+    ):
+        info = coord_mod._build_device_info(
+            identifiers={(DOMAIN, "INV1")},
+            name="Lumen",
+            manufacturer="LuxPower",
+            model="LuxPower Inverter",
+            serial_number="INV1",
+            via_device_id="dev-id-123",
+            via_device=(DOMAIN, "DONGLE1"),
+        )
+    assert info["via_device_id"] == "dev-id-123"
+    assert "via_device" not in info
+
+
+async def test_setup_with_matching_dongle_and_inverter_serials_avoids_self_via_device(hass: HomeAssistant) -> None:
+    """When dongle_serial == serial, setup must not set via_device / via_device_id to itself."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={
+            CONF_NAME: "Lumen",
+            CONF_HOST: "192.168.1.50",
+            CONF_PORT: 8000,
+            CONF_MODE: MODE_CLIENT,
+            CONF_DONGLE_SERIAL: "BA30502398",
+            CONF_SERIAL: "BA30502398",
+        },
+        unique_id="BA30502398",
+        title="Lumen",
+    )
+    entry.add_to_hass(hass)
+
+    with patch("custom_components.lumen.ClientTransport", FakeTransport):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+    assert entry.state is ConfigEntryState.LOADED
+    dev_reg = dr.async_get(hass)
+    device = dev_reg.async_get_device(identifiers={(DOMAIN, "BA30502398")})
+    assert device is not None
+    assert device.via_device_id is None
+    assert device.model == "LuxPower Inverter"
