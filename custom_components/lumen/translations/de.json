@@ -1,0 +1,176 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Mit Ihrem LuxPower-Wechselrichter verbinden",
+        "description": "Geben Sie Ihre Verbindungsdetails ein. Unterstützt WLAN-Dongle (Client- oder Server-Modus), Modbus TCP (RS485-to-Ethernet) und Modbus RTU (USB-RS485). Lassen Sie die Seriennummern im Client- oder Modbus-Modus leer, um sie automatisch zu erkennen.",
+        "data": {
+          "name": "Name",
+          "host": "Host",
+          "port": "Port",
+          "mode": "Verbindungsmodus",
+          "dongle_serial": "Dongle-Seriennummer (leer lassen für automatische Erkennung)",
+          "serial": "Wechselrichter-Seriennummer (leer lassen für automatische Erkennung)",
+          "unit_id": "Modbus-Unit-ID (Modbus TCP/RTU)",
+          "serial_port": "Serieller Port (Modbus RTU)",
+          "baudrate": "Baudrate (Modbus RTU)",
+          "parallel_group": "Name der parallelen Wechselrichtergruppe (optional)",
+          "poll_interval": "Abfrageintervall (Sekunden)",
+          "register_block_size": "Register-Blockgröße",
+          "connection_retries": "Schreib- / Verbindungswiederholungsversuche",
+          "rated_power": "Nennleistung des Wechselrichters (W)",
+          "battery_entities": "Batterie-BMS-Überwachung (none, auto oder kommagetrennte Seriennummern)",
+          "read_only": "Nur-Lese-Modus (Steuerelemente als Sensoren bereitstellen)",
+          "enable_device_grouping": "Entitäten in Untergeräte gruppieren (PV, Netz, EPS, Batterie usw.)",
+          "battery_voltage_class": "Batteriespannungsklasse (V)",
+          "enable_7day_schedules": "7-Tage-Zeitplanregister aktivieren (500-723)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Verbindung zum Dongle fehlgeschlagen. Überprüfen Sie Host, Port und Erreichbarkeit.",
+      "invalid_serial": "Die Seriennummern von Dongle und Wechselrichter müssen jeweils genau 10 Zeichen lang sein."
+    },
+    "abort": {
+      "already_configured": "Dieser Dongle ist bereits konfiguriert."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Lumen konfigurieren",
+        "description": "Verbindungs- und Abfrageeinstellungen für Ihren LuxPower-Dongle aktualisieren.",
+        "data": {
+          "host": "Host",
+          "port": "Port",
+          "mode": "Verbindungsmodus",
+          "dongle_serial": "Dongle-Seriennummer (leer lassen für automatische Erkennung)",
+          "serial": "Wechselrichter-Seriennummer (leer lassen für automatische Erkennung)",
+          "unit_id": "Modbus-Unit-ID (Modbus TCP/RTU)",
+          "serial_port": "Serieller Port (Modbus RTU)",
+          "baudrate": "Baudrate (Modbus RTU)",
+          "parallel_group": "Name der parallelen Wechselrichtergruppe (optional)",
+          "poll_interval": "Abfrageintervall (Sekunden)",
+          "register_block_size": "Register-Blockgröße",
+          "connection_retries": "Schreib- / Verbindungswiederholungsversuche",
+          "rated_power": "Nennleistung des Wechselrichters (W)",
+          "battery_entities": "Batterie-BMS-Überwachung (none, auto oder kommagetrennte Seriennummern)",
+          "read_only": "Nur-Lese-Modus (Steuerelemente als Sensoren bereitstellen)",
+          "enable_device_grouping": "Entitäten in Untergeräte gruppieren (PV, Netz, EPS, Batterie usw.)",
+          "battery_voltage_class": "Batteriespannungsklasse (V)",
+          "enable_7day_schedules": "7-Tage-Zeitplanregister aktivieren (500-723)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Verbindung zum Dongle fehlgeschlagen. Überprüfen Sie Host, Port und Erreichbarkeit.",
+      "invalid_serial": "Die Seriennummern von Dongle und Wechselrichter müssen jeweils genau 10 Zeichen lang sein."
+    }
+  },
+  "services": {
+    "write_register": {
+      "name": "Register schreiben",
+      "description": "Schreibt einen Wert in ein einzelnes Hold-Register des Wechselrichters. Für fortgeschrittene Anwendungen vorgesehen, z. B. zum Setzen eines durch die Erkennung gefundenen Registers, das noch nicht als Entität bereitgestellt wird.",
+      "fields": {
+        "device_id": {
+          "name": "Gerät",
+          "description": "Der Lumen-Dongle oder Wechselrichter, in den geschrieben werden soll."
+        },
+        "register": {
+          "name": "Register",
+          "description": "Die Adresse des Hold-Registers (0-65535)."
+        },
+        "value": {
+          "name": "Wert",
+          "description": "Der zu schreibende 16-Bit-Wert (0-65535)."
+        }
+      }
+    },
+    "read_register": {
+      "name": "Register lesen",
+      "description": "Liest bei Bedarf ein einzelnes Register aus und gibt seinen Rohwert zurück, ohne auf die nächste Abfrage zu warten.",
+      "fields": {
+        "device_id": {
+          "name": "Gerät",
+          "description": "Der Lumen-Dongle oder Wechselrichter, von dem gelesen werden soll."
+        },
+        "register": {
+          "name": "Register",
+          "description": "Die Registeradresse (0-65535)."
+        },
+        "bank": {
+          "name": "Bank",
+          "description": "Welche Registerbank gelesen werden soll: input (Telemetrie) oder hold (Einstellungen)."
+        }
+      }
+    },
+    "discover_sweep": {
+      "name": "Register erkennen",
+      "description": "Liest Input- und Hold-Register über einen großen Bereich aus, damit der Erkennungsspeicher Register lernt, die Lumen normalerweise nicht abfragt. Nur lesend; es wird nichts geschrieben. Der Sensor für nicht dekodierte Register wird mit den gefundenen Ergebnissen aktualisiert.",
+      "fields": {
+        "device_id": {
+          "name": "Gerät",
+          "description": "Der zu durchsuchende Lumen-Dongle oder Wechselrichter."
+        },
+        "input_end": {
+          "name": "Ende Input-Register",
+          "description": "Input-Register von 0 bis (ausschließlich) dieser Adresse lesen."
+        },
+        "hold_end": {
+          "name": "Ende Hold-Register",
+          "description": "Hold-Register von 0 bis (ausschließlich) dieser Adresse lesen."
+        }
+      }
+    },
+    "sync_time": {
+      "name": "Wechselrichterzeit synchronisieren",
+      "description": "Synchronisiert die Uhrzeitregister des Wechselrichters (HOLD 12-14) mit der aktuellen Ortszeit von Home Assistant.",
+      "fields": {
+        "device_id": {
+          "name": "Gerät",
+          "description": "Der zu synchronisierende Lumen-Dongle oder Wechselrichter."
+        }
+      }
+    },
+    "start_charging": {
+      "name": "AC-Laden starten",
+      "description": "Aktiviert das AC-Netzladen für eine bestimmte Dauer, indem ein AC-Ladezeitplan-Slot konfiguriert und AC Charge Enable eingeschaltet wird.",
+      "fields": {
+        "device_id": {
+          "name": "Gerät",
+          "description": "Der Lumen-Dongle oder Wechselrichter, bei dem das Laden gestartet werden soll."
+        },
+        "duration_minutes": {
+          "name": "Dauer (Minuten)",
+          "description": "Wie lange ab jetzt geladen werden soll (1-1440 Minuten)."
+        },
+        "charge_rate": {
+          "name": "AC-Laderate (%)",
+          "description": "Optionaler Prozentsatz der AC-Ladeleistung (0-100)."
+        },
+        "soc_limit": {
+          "name": "Ziel-SOC (%)",
+          "description": "Optionaler Ziel-SOC-Grenzwert für das AC-Batterieladen in Prozent (0-100)."
+        },
+        "slot": {
+          "name": "Zeitplan-Slot",
+          "description": "Zu konfigurierender AC-Ladezeitplan-Slot (1, 2 oder 3)."
+        }
+      }
+    },
+    "stop_charging": {
+      "name": "AC-Laden stoppen",
+      "description": "Deaktiviert AC Charge Enable am Wechselrichter und setzt optional einen Zeitplan-Slot auf 00:00-00:00 zurück.",
+      "fields": {
+        "device_id": {
+          "name": "Gerät",
+          "description": "Der Lumen-Dongle oder Wechselrichter, bei dem das Laden gestoppt werden soll."
+        },
+        "reset_slot": {
+          "name": "Zeitplan-Slot zurücksetzen",
+          "description": "Optionaler AC-Ladezeitplan-Slot (1, 2 oder 3), der auf 00:00-00:00 zurückgesetzt werden soll."
+        }
+      }
+    }
+  }
+}

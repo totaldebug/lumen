@@ -35,8 +35,10 @@ from luxmodbus import (
     decode_warning_codes,
 )
 
+from .const import CONF_PARALLEL_GROUP, DEFAULT_PARALLEL_GROUP
 from .coordinator import LumenCoordinator
 from .entity import LumenEntity
+from .parallel_group import build_parallel_group_sensors, get_parallel_group
 
 # Map the library's neutral measurement kind to HA device/state classes.
 _CLASSES: dict[Measurement, tuple[SensorDeviceClass | None, SensorStateClass | None]] = {
@@ -369,13 +371,23 @@ async def async_setup_entry(
     def _build_battery_entities(serial: str) -> list[SensorEntity]:
         """Create the full BMS sensor set for a single battery serial."""
         known_batteries.add(serial)
-        return [LumenBatterySensor(coordinator, description, serial) for description in BATTERY_SENSOR_DESCRIPTIONS]
+        return [
+            *(LumenBatterySensor(coordinator, description, serial) for description in BATTERY_SENSOR_DESCRIPTIONS),
+            LumenBatteryLastSeenSensor(coordinator, serial),
+        ]
 
     initial_serials = set(coordinator.explicit_battery_serials)
     if coordinator.battery_auto_discover:
         initial_serials |= set(coordinator.batteries)
     for serial in sorted(initial_serials):
         entities.extend(_build_battery_entities(serial))
+
+    settings = {**entry.data, **entry.options}
+    parallel_group_name = str(settings.get(CONF_PARALLEL_GROUP, DEFAULT_PARALLEL_GROUP)).strip()
+    if parallel_group_name:
+        group = get_parallel_group(hass, parallel_group_name)
+        if group is not None and group.owner_entry_id == entry.entry_id:
+            entities.extend(build_parallel_group_sensors(group))
 
     async_add_entities(entities)
 
@@ -503,6 +515,30 @@ class LumenBatterySensor(LumenEntity, SensorEntity):
 
     def _state_fingerprint(self) -> object:
         """Fingerprint by this battery sensor's metric value."""
+        return self.native_value
+
+
+class LumenBatteryLastSeenSensor(LumenEntity, SensorEntity):
+    """Timestamp when telemetry was last received for a specific battery pack."""
+
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_name = "Last Seen"
+
+    def __init__(self, coordinator: LumenCoordinator, serial: str) -> None:
+        """Initialise the per-battery last-seen timestamp sensor for ``serial``."""
+        super().__init__(coordinator)
+        self._serial = serial
+        self._attr_unique_id = f"{coordinator.serial_id}_batt_{serial}_last_seen"
+        self._attr_device_info = coordinator.battery_device_info(serial)
+
+    @property
+    def native_value(self) -> datetime | None:
+        """Return when telemetry was last seen for this battery pack, or None."""
+        return self.coordinator.battery_last_seen.get(self._serial)
+
+    def _state_fingerprint(self) -> object:
+        """Fingerprint by this battery pack's last-seen timestamp."""
         return self.native_value
 
 

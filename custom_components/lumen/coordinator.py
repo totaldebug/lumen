@@ -264,6 +264,9 @@ class LumenCoordinator(DataUpdateCoordinator[LumenData]):
         self._serial = inverter_serial
         self._raw: dict[RegisterBank, dict[int, int]] = {RegisterBank.INPUT: {}, RegisterBank.HOLD: {}}
         self._raw_battery: dict[int, int] = {}
+        self._battery_cache: dict[str, dict[str, float | int | str]] = {}
+        self._battery_raw_cache: dict[str, dict[int, int]] = {}
+        self._battery_last_seen: dict[str, datetime] = {}
         self.batteries: dict[str, dict[str, float | int | str]] = {}
         self.last_received: datetime | None = None
         self._pending: set[tuple[int, int]] = set()
@@ -399,9 +402,17 @@ class LumenCoordinator(DataUpdateCoordinator[LumenData]):
             via_device=(DOMAIN, self.inverter_id),
         )
 
+    @property
+    def battery_last_seen(self) -> dict[str, datetime]:
+        """Return a shallow copy of per-battery last-seen UTC timestamps."""
+        return dict(self._battery_last_seen)
+
     def battery_raw_snapshot(self) -> dict[str, dict[int, int]]:
         """Return raw per-battery register offsets for diagnostics."""
-        return extract_battery_raw_blocks(self._raw_battery)
+        snapshot = {serial: dict(offsets) for serial, offsets in self._battery_raw_cache.items()}
+        for serial, offsets in extract_battery_raw_blocks(self._raw_battery).items():
+            snapshot[serial] = dict(offsets)
+        return snapshot
 
     def raw_input_snapshot(self) -> dict[int, int]:
         """Return a shallow copy of the raw input registers for diagnostics."""
@@ -477,7 +488,9 @@ class LumenCoordinator(DataUpdateCoordinator[LumenData]):
         inverter_dt = decode_inverter_time(hold)
         if inverter_dt is not None:
             data["inverter_time"] = inverter_dt.strftime("%Y-%m-%d %H:%M:%S")
-        self.batteries = decode_battery_blocks(self._raw_battery)
+        for serial, pack in decode_battery_blocks(self._raw_battery).items():
+            self._battery_cache[serial] = pack
+        self.batteries = dict(self._battery_cache)
         return data
 
     def _wrap(self, data_frame: DataFrame) -> bytes:
@@ -550,8 +563,14 @@ class LumenCoordinator(DataUpdateCoordinator[LumenData]):
         """Merge a read response into the raw store for ``bank`` and feed discovery."""
         values = decode_read_response(data_frame)
         if bank is RegisterBank.INPUT and data_frame.register >= BATTERY_INFO_START_REGISTER:
-            self.last_received = dt_util.utcnow()
+            now = dt_util.utcnow()
+            self.last_received = now
             self._raw_battery.update(values)
+            for serial, pack in decode_battery_blocks(values).items():
+                self._battery_cache[serial] = pack
+                self._battery_last_seen[serial] = now
+            for serial, offsets in extract_battery_raw_blocks(values).items():
+                self._battery_raw_cache[serial] = dict(offsets)
         elif bank is RegisterBank.HOLD and not is_hold_data_sane(values):
             self._rejected_corrupt_frames += 1
             _LOGGER.warning(

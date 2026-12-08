@@ -1,0 +1,176 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connetti al tuo inverter LuxPower",
+        "description": "Inserisci i dettagli di connessione. Supporta dongle Wi-Fi (modalità client o server), Modbus TCP (RS485-to-Ethernet) e Modbus RTU (USB-RS485). Lascia vuoti i numeri di serie nelle modalità client o Modbus per rilevarli automaticamente.",
+        "data": {
+          "name": "Nome",
+          "host": "Host",
+          "port": "Porta",
+          "mode": "Modalità di connessione",
+          "dongle_serial": "Seriale dongle (lascia vuoto per il rilevamento automatico)",
+          "serial": "Seriale inverter (lascia vuoto per il rilevamento automatico)",
+          "unit_id": "ID unità Modbus (Modbus TCP/RTU)",
+          "serial_port": "Porta seriale (Modbus RTU)",
+          "baudrate": "Baud rate (Modbus RTU)",
+          "parallel_group": "Nome gruppo inverter in parallelo (opzionale)",
+          "poll_interval": "Intervallo di polling (secondi)",
+          "register_block_size": "Dimensione blocco registri",
+          "connection_retries": "Tentativi di scrittura / riconnessione",
+          "rated_power": "Potenza nominale inverter (W)",
+          "battery_entities": "Monitoraggio BMS batteria (none, auto o seriali separati da virgola)",
+          "read_only": "Modalità sola lettura (esponi i controlli come sensori)",
+          "enable_device_grouping": "Raggruppa entità in sottodispositivi (PV, Rete, EPS, Batteria, ecc.)",
+          "battery_voltage_class": "Classe di tensione batteria (V)",
+          "enable_7day_schedules": "Abilita registri di pianificazione a 7 giorni (500-723)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Impossibile connettersi al dongle. Verifica host, porta e raggiungibilità.",
+      "invalid_serial": "I numeri di serie di dongle e inverter devono avere ciascuno esattamente 10 caratteri."
+    },
+    "abort": {
+      "already_configured": "Questo dongle è già configurato."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Configura Lumen",
+        "description": "Aggiorna le impostazioni di connessione e polling per il tuo dongle LuxPower.",
+        "data": {
+          "host": "Host",
+          "port": "Porta",
+          "mode": "Modalità di connessione",
+          "dongle_serial": "Seriale dongle (lascia vuoto per il rilevamento automatico)",
+          "serial": "Seriale inverter (lascia vuoto per il rilevamento automatico)",
+          "unit_id": "ID unità Modbus (Modbus TCP/RTU)",
+          "serial_port": "Porta seriale (Modbus RTU)",
+          "baudrate": "Baud rate (Modbus RTU)",
+          "parallel_group": "Nome gruppo inverter in parallelo (opzionale)",
+          "poll_interval": "Intervallo di polling (secondi)",
+          "register_block_size": "Dimensione blocco registri",
+          "connection_retries": "Tentativi di scrittura / riconnessione",
+          "rated_power": "Potenza nominale inverter (W)",
+          "battery_entities": "Monitoraggio BMS batteria (none, auto o seriali separati da virgola)",
+          "read_only": "Modalità sola lettura (esponi i controlli come sensori)",
+          "enable_device_grouping": "Raggruppa entità in sottodispositivi (PV, Rete, EPS, Batteria, ecc.)",
+          "battery_voltage_class": "Classe di tensione batteria (V)",
+          "enable_7day_schedules": "Abilita registri di pianificazione a 7 giorni (500-723)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Impossibile connettersi al dongle. Verifica host, porta e raggiungibilità.",
+      "invalid_serial": "I numeri di serie di dongle e inverter devono avere ciascuno esattamente 10 caratteri."
+    }
+  },
+  "services": {
+    "write_register": {
+      "name": "Scrivi registro",
+      "description": "Scrive un valore in un singolo registro hold dell'inverter. Destinato a un uso avanzato, ad esempio per impostare un registro rilevato dalla ricerca che non è ancora esposto come entità.",
+      "fields": {
+        "device_id": {
+          "name": "Dispositivo",
+          "description": "Il dongle o inverter Lumen su cui scrivere."
+        },
+        "register": {
+          "name": "Registro",
+          "description": "L'indirizzo del registro hold (0-65535)."
+        },
+        "value": {
+          "name": "Valore",
+          "description": "Il valore a 16 bit da scrivere (0-65535)."
+        }
+      }
+    },
+    "read_register": {
+      "name": "Leggi registro",
+      "description": "Legge un singolo registro su richiesta e restituisce il suo valore grezzo, senza attendere il polling successivo.",
+      "fields": {
+        "device_id": {
+          "name": "Dispositivo",
+          "description": "Il dongle o inverter Lumen da cui leggere."
+        },
+        "register": {
+          "name": "Registro",
+          "description": "L'indirizzo del registro (0-65535)."
+        },
+        "bank": {
+          "name": "Banco",
+          "description": "Quale banco di registri leggere: input (telemetria) o hold (impostazioni)."
+        }
+      }
+    },
+    "discover_sweep": {
+      "name": "Scopri registri",
+      "description": "Legge i registri input e hold su un ampio intervallo affinché l'archivio di rilevamento apprenda i registri che Lumen non interroga normalmente. Solo lettura; non viene scritto nulla. Il sensore dei registri non decodificati si aggiorna con quanto trovato.",
+      "fields": {
+        "device_id": {
+          "name": "Dispositivo",
+          "description": "Il dongle o inverter Lumen da scansionare."
+        },
+        "input_end": {
+          "name": "Fine registri input",
+          "description": "Leggi i registri input da 0 fino a questo indirizzo (escluso)."
+        },
+        "hold_end": {
+          "name": "Fine registri hold",
+          "description": "Leggi i registri hold da 0 fino a questo indirizzo (escluso)."
+        }
+      }
+    },
+    "sync_time": {
+      "name": "Sincronizza ora inverter",
+      "description": "Sincronizza i registri dell'orologio dell'inverter (HOLD 12-14) con l'ora locale corrente di Home Assistant.",
+      "fields": {
+        "device_id": {
+          "name": "Dispositivo",
+          "description": "Il dongle o inverter Lumen da sincronizzare."
+        }
+      }
+    },
+    "start_charging": {
+      "name": "Avvia ricarica CA",
+      "description": "Abilita la ricarica da rete CA per una determinata durata configurando una fascia oraria di ricarica CA e attivando AC Charge Enable.",
+      "fields": {
+        "device_id": {
+          "name": "Dispositivo",
+          "description": "Il dongle o inverter Lumen su cui avviare la ricarica."
+        },
+        "duration_minutes": {
+          "name": "Durata (minuti)",
+          "description": "Per quanto tempo ricaricare da ora (1-1440 minuti)."
+        },
+        "charge_rate": {
+          "name": "Potenza di ricarica CA (%)",
+          "description": "Percentuale opzionale della potenza di ricarica CA (0-100)."
+        },
+        "soc_limit": {
+          "name": "SOC target (%)",
+          "description": "Limite percentuale opzionale di SOC per la ricarica CA della batteria (0-100)."
+        },
+        "slot": {
+          "name": "Fascia oraria",
+          "description": "Fascia oraria di ricarica CA da configurare (1, 2 o 3)."
+        }
+      }
+    },
+    "stop_charging": {
+      "name": "Ferma ricarica CA",
+      "description": "Disattiva AC Charge Enable sull'inverter e opzionalmente reimposta una fascia oraria a 00:00-00:00.",
+      "fields": {
+        "device_id": {
+          "name": "Dispositivo",
+          "description": "Il dongle o inverter Lumen su cui fermare la ricarica."
+        },
+        "reset_slot": {
+          "name": "Reimposta fascia oraria",
+          "description": "Fascia oraria di ricarica CA opzionale (1, 2 o 3) da reimpostare a 00:00-00:00."
+        }
+      }
+    }
+  }
+}

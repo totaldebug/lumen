@@ -1,0 +1,176 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Połącz z falownikiem LuxPower",
+        "description": "Wprowadź dane połączenia. Obsługuje moduł Wi-Fi (tryb klienta lub serwera), Modbus TCP (RS485-to-Ethernet) oraz Modbus RTU (USB-RS485). Pozostaw numery seryjne puste w trybie klienta lub Modbus, aby wykryć je automatycznie.",
+        "data": {
+          "name": "Nazwa",
+          "host": "Host",
+          "port": "Port",
+          "mode": "Tryb połączenia",
+          "dongle_serial": "Numer seryjny modułu (pozostaw puste, aby wykryć automatycznie)",
+          "serial": "Numer seryjny falownika (pozostaw puste, aby wykryć automatycznie)",
+          "unit_id": "ID jednostki Modbus (Modbus TCP/RTU)",
+          "serial_port": "Port szeregowy (Modbus RTU)",
+          "baudrate": "Prędkość transmisji (Modbus RTU)",
+          "parallel_group": "Nazwa grupy równoległych falowników (opcjonalnie)",
+          "poll_interval": "Interwał odpytywania (sekundy)",
+          "register_block_size": "Rozmiar bloku rejestrów",
+          "connection_retries": "Liczba ponownych prób zapisu / połączenia",
+          "rated_power": "Moc znamionowa falownika (W)",
+          "battery_entities": "Monitorowanie BMS baterii (none, auto lub numery seryjne rozdzielone przecinkami)",
+          "read_only": "Tryb tylko do odczytu (udostępnij elementy sterujące jako sensory)",
+          "enable_device_grouping": "Grupuj encje w podurządzenia (PV, Sieć, EPS, Bateria itp.)",
+          "battery_voltage_class": "Klasa napięcia baterii (V)",
+          "enable_7day_schedules": "Włącz rejestry harmonogramu 7-dniowego (500-723)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Nie udało się połączyć z modułem. Sprawdź hosta, port i jego dostępność.",
+      "invalid_serial": "Numery seryjne modułu i falownika muszą mieć dokładnie po 10 znaków."
+    },
+    "abort": {
+      "already_configured": "Ten moduł jest już skonfigurowany."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Konfiguruj Lumen",
+        "description": "Zaktualizuj ustawienia połączenia i odpytywania dla swojego modułu LuxPower.",
+        "data": {
+          "host": "Host",
+          "port": "Port",
+          "mode": "Tryb połączenia",
+          "dongle_serial": "Numer seryjny modułu (pozostaw puste, aby wykryć automatycznie)",
+          "serial": "Numer seryjny falownika (pozostaw puste, aby wykryć automatycznie)",
+          "unit_id": "ID jednostki Modbus (Modbus TCP/RTU)",
+          "serial_port": "Port szeregowy (Modbus RTU)",
+          "baudrate": "Prędkość transmisji (Modbus RTU)",
+          "parallel_group": "Nazwa grupy równoległych falowników (opcjonalnie)",
+          "poll_interval": "Interwał odpytywania (sekundy)",
+          "register_block_size": "Rozmiar bloku rejestrów",
+          "connection_retries": "Liczba ponownych prób zapisu / połączenia",
+          "rated_power": "Moc znamionowa falownika (W)",
+          "battery_entities": "Monitorowanie BMS baterii (none, auto lub numery seryjne rozdzielone przecinkami)",
+          "read_only": "Tryb tylko do odczytu (udostępnij elementy sterujące jako sensory)",
+          "enable_device_grouping": "Grupuj encje w podurządzenia (PV, Sieć, EPS, Bateria itp.)",
+          "battery_voltage_class": "Klasa napięcia baterii (V)",
+          "enable_7day_schedules": "Włącz rejestry harmonogramu 7-dniowego (500-723)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Nie udało się połączyć z modułem. Sprawdź hosta, port i jego dostępność.",
+      "invalid_serial": "Numery seryjne modułu i falownika muszą mieć dokładnie po 10 znaków."
+    }
+  },
+  "services": {
+    "write_register": {
+      "name": "Zapisz rejestr",
+      "description": "Zapisuje wartość do pojedynczego rejestru hold w falowniku. Przeznaczone do zaawansowanego użytku, np. do ustawiania rejestru wykrytego podczas skanowania, który nie jest jeszcze udostępniony jako encja.",
+      "fields": {
+        "device_id": {
+          "name": "Urządzenie",
+          "description": "Moduł lub falownik Lumen, do którego zapisać."
+        },
+        "register": {
+          "name": "Rejestr",
+          "description": "Adres rejestru hold (0-65535)."
+        },
+        "value": {
+          "name": "Wartość",
+          "description": "16-bitowa wartość do zapisania (0-65535)."
+        }
+      }
+    },
+    "read_register": {
+      "name": "Odczytaj rejestr",
+      "description": "Odczytuje pojedynczy rejestr na żądanie i zwraca jego surową wartość, bez czekania na kolejne odpytanie.",
+      "fields": {
+        "device_id": {
+          "name": "Urządzenie",
+          "description": "Moduł lub falownik Lumen, z którego odczytać."
+        },
+        "register": {
+          "name": "Rejestr",
+          "description": "Adres rejestru (0-65535)."
+        },
+        "bank": {
+          "name": "Bank",
+          "description": "Który bank rejestrów odczytać: input (telemetria) lub hold (ustawienia)."
+        }
+      }
+    },
+    "discover_sweep": {
+      "name": "Wykryj rejestry",
+      "description": "Odczytuje rejestry input i hold w szerokim zakresie, aby magazyn wykrywania poznał rejestry, których Lumen zwykle nie odpytuje. Tylko odczyt; nic nie jest zapisywane. Sensor niezdekodowanych rejestrów aktualizuje się znalezionymi danymi.",
+      "fields": {
+        "device_id": {
+          "name": "Urządzenie",
+          "description": "Moduł lub falownik Lumen do przeskanowania."
+        },
+        "input_end": {
+          "name": "Koniec rejestrów input",
+          "description": "Odczytaj rejestry input od 0 do tego adresu (bez niego)."
+        },
+        "hold_end": {
+          "name": "Koniec rejestrów hold",
+          "description": "Odczytaj rejestry hold od 0 do tego adresu (bez niego)."
+        }
+      }
+    },
+    "sync_time": {
+      "name": "Synchronizuj czas falownika",
+      "description": "Synchronizuje rejestry zegara falownika (HOLD 12-14) z bieżącym czasem lokalnym Home Assistant.",
+      "fields": {
+        "device_id": {
+          "name": "Urządzenie",
+          "description": "Moduł lub falownik Lumen do synchronizacji."
+        }
+      }
+    },
+    "start_charging": {
+      "name": "Rozpocznij ładowanie AC",
+      "description": "Włącza ładowanie z sieci AC na określony czas poprzez skonfigurowanie przedziału harmonogramu ładowania AC i włączenie opcji AC Charge Enable.",
+      "fields": {
+        "device_id": {
+          "name": "Urządzenie",
+          "description": "Moduł lub falownik Lumen, w którym rozpocząć ładowanie."
+        },
+        "duration_minutes": {
+          "name": "Czas trwania (minuty)",
+          "description": "Jak długo ładować od teraz (1-1440 minut)."
+        },
+        "charge_rate": {
+          "name": "Moc ładowania AC (%)",
+          "description": "Opcjonalny procent mocy ładowania AC (0-100)."
+        },
+        "soc_limit": {
+          "name": "Docelowy SOC (%)",
+          "description": "Opcjonalny limit SOC ładowania baterii AC w procentach (0-100)."
+        },
+        "slot": {
+          "name": "Przedział harmonogramu",
+          "description": "Przedział harmonogramu ładowania AC do skonfigurowania (1, 2 lub 3)."
+        }
+      }
+    },
+    "stop_charging": {
+      "name": "Zatrzymaj ładowanie AC",
+      "description": "Wyłącza opcję AC Charge Enable w falowniku i opcjonalnie resetuje przedział harmonogramu do 00:00-00:00.",
+      "fields": {
+        "device_id": {
+          "name": "Urządzenie",
+          "description": "Moduł lub falownik Lumen, w którym zatrzymać ładowanie."
+        },
+        "reset_slot": {
+          "name": "Resetuj przedział harmonogramu",
+          "description": "Opcjonalny przedział harmonogramu ładowania AC (1, 2 lub 3) do zresetowania na 00:00-00:00."
+        }
+      }
+    }
+  }
+}

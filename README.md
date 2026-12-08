@@ -56,7 +56,9 @@ out.
 
 > Replaces the `luxpower` domain with `lumen`, so both can run side by side
 > during migration. Moving from the original LuxPython integration? See the
-> [migration notes](docs/migration.md).
+> [migration notes](docs/migration.md). Have an encrypted `E-WIFI ENC` /
+> `E-LAN ENC` dongle? See
+> [encrypted dongle alternatives](docs/encrypted-dongle-alternatives.md).
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 

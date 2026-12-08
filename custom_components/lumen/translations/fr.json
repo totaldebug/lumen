@@ -1,0 +1,176 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Se connecter à votre onduleur LuxPower",
+        "description": "Saisissez vos informations de connexion. Prend en charge le dongle Wi-Fi (mode client ou serveur), Modbus TCP (RS485-to-Ethernet) et Modbus RTU (USB-RS485). Laissez les numéros de série vides en mode client ou Modbus pour les détecter automatiquement.",
+        "data": {
+          "name": "Nom",
+          "host": "Hôte",
+          "port": "Port",
+          "mode": "Mode de connexion",
+          "dongle_serial": "Numéro de série du dongle (laisser vide pour auto-détection)",
+          "serial": "Numéro de série de l'onduleur (laisser vide pour auto-détection)",
+          "unit_id": "ID d'unité Modbus (Modbus TCP/RTU)",
+          "serial_port": "Port série (Modbus RTU)",
+          "baudrate": "Débit en bauds (Modbus RTU)",
+          "parallel_group": "Nom du groupe d'onduleurs en parallèle (optionnel)",
+          "poll_interval": "Intervalle d'interrogation (secondes)",
+          "register_block_size": "Taille du bloc de registres",
+          "connection_retries": "Tentatives de réessai d'écriture / de connexion",
+          "rated_power": "Puissance nominale de l'onduleur (W)",
+          "battery_entities": "Surveillance BMS de la batterie (none, auto ou numéros de série séparés par des virgules)",
+          "read_only": "Mode lecture seule (exposer les commandes en tant que capteurs)",
+          "enable_device_grouping": "Regrouper les entités en sous-appareils (PV, Réseau, EPS, Batterie, etc.)",
+          "battery_voltage_class": "Classe de tension de la batterie (V)",
+          "enable_7day_schedules": "Activer les registres de planification sur 7 jours (500-723)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Échec de connexion au dongle. Vérifiez l'hôte, le port et son accessibilité.",
+      "invalid_serial": "Les numéros de série du dongle et de l'onduleur doivent comporter exactement 10 caractères chacun."
+    },
+    "abort": {
+      "already_configured": "Ce dongle est déjà configuré."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Configurer Lumen",
+        "description": "Mettez à jour les paramètres de connexion et d'interrogation pour votre dongle LuxPower.",
+        "data": {
+          "host": "Hôte",
+          "port": "Port",
+          "mode": "Mode de connexion",
+          "dongle_serial": "Numéro de série du dongle (laisser vide pour auto-détection)",
+          "serial": "Numéro de série de l'onduleur (laisser vide pour auto-détection)",
+          "unit_id": "ID d'unité Modbus (Modbus TCP/RTU)",
+          "serial_port": "Port série (Modbus RTU)",
+          "baudrate": "Débit en bauds (Modbus RTU)",
+          "parallel_group": "Nom du groupe d'onduleurs en parallèle (optionnel)",
+          "poll_interval": "Intervalle d'interrogation (secondes)",
+          "register_block_size": "Taille du bloc de registres",
+          "connection_retries": "Tentatives de réessai d'écriture / de connexion",
+          "rated_power": "Puissance nominale de l'onduleur (W)",
+          "battery_entities": "Surveillance BMS de la batterie (none, auto ou numéros de série séparés par des virgules)",
+          "read_only": "Mode lecture seule (exposer les commandes en tant que capteurs)",
+          "enable_device_grouping": "Regrouper les entités en sous-appareils (PV, Réseau, EPS, Batterie, etc.)",
+          "battery_voltage_class": "Classe de tension de la batterie (V)",
+          "enable_7day_schedules": "Activer les registres de planification sur 7 jours (500-723)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Échec de connexion au dongle. Vérifiez l'hôte, le port et son accessibilité.",
+      "invalid_serial": "Les numéros de série du dongle et de l'onduleur doivent comporter exactement 10 caractères chacun."
+    }
+  },
+  "services": {
+    "write_register": {
+      "name": "Écrire un registre",
+      "description": "Écrit une valeur dans un registre hold unique de l'onduleur. Destiné à un usage avancé, par exemple pour définir un registre détecté par la découverte qui n'est pas encore exposé en tant qu'entité.",
+      "fields": {
+        "device_id": {
+          "name": "Appareil",
+          "description": "Le dongle ou l'onduleur Lumen sur lequel écrire."
+        },
+        "register": {
+          "name": "Registre",
+          "description": "L'adresse du registre hold (0-65535)."
+        },
+        "value": {
+          "name": "Valeur",
+          "description": "La valeur 16 bits à écrire (0-65535)."
+        }
+      }
+    },
+    "read_register": {
+      "name": "Lire un registre",
+      "description": "Lit un registre unique à la demande et renvoie sa valeur brute, sans attendre la prochaine interrogation.",
+      "fields": {
+        "device_id": {
+          "name": "Appareil",
+          "description": "Le dongle ou l'onduleur Lumen à lire."
+        },
+        "register": {
+          "name": "Registre",
+          "description": "L'adresse du registre (0-65535)."
+        },
+        "bank": {
+          "name": "Banque",
+          "description": "Quelle banque de registres lire : input (télémétrie) ou hold (paramètres)."
+        }
+      }
+    },
+    "discover_sweep": {
+      "name": "Découvrir les registres",
+      "description": "Lit les registres input et hold sur une large plage afin que le magasin de découverte apprenne les registres que Lumen n'interroge pas habituellement. Lecture seule ; rien n'est écrit. Le capteur des registres non décodés est mis à jour avec les éléments trouvés.",
+      "fields": {
+        "device_id": {
+          "name": "Appareil",
+          "description": "Le dongle ou l'onduleur Lumen à analyser."
+        },
+        "input_end": {
+          "name": "Fin des registres input",
+          "description": "Lire les registres input de 0 jusqu'à cette adresse (exclue)."
+        },
+        "hold_end": {
+          "name": "Fin des registres hold",
+          "description": "Lire les registres hold de 0 jusqu'à cette adresse (exclue)."
+        }
+      }
+    },
+    "sync_time": {
+      "name": "Synchroniser l'heure de l'onduleur",
+      "description": "Synchronise les registres d'horloge de l'onduleur (HOLD 12-14) avec l'heure locale actuelle de Home Assistant.",
+      "fields": {
+        "device_id": {
+          "name": "Appareil",
+          "description": "Le dongle ou l'onduleur Lumen à synchroniser."
+        }
+      }
+    },
+    "start_charging": {
+      "name": "Démarrer la charge CA",
+      "description": "Active la charge secteur CA pendant une durée donnée en configurant un créneau de planification de charge CA et en activant AC Charge Enable.",
+      "fields": {
+        "device_id": {
+          "name": "Appareil",
+          "description": "Le dongle ou l'onduleur Lumen sur lequel démarrer la charge."
+        },
+        "duration_minutes": {
+          "name": "Durée (minutes)",
+          "description": "Durée de la charge à partir de maintenant (1-1440 minutes)."
+        },
+        "charge_rate": {
+          "name": "Taux de charge CA (%)",
+          "description": "Pourcentage optionnel de puissance de charge CA (0-100)."
+        },
+        "soc_limit": {
+          "name": "SOC cible (%)",
+          "description": "Pourcentage optionnel de limite de SOC de charge batterie CA (0-100)."
+        },
+        "slot": {
+          "name": "Créneau horaire",
+          "description": "Créneau de planification de charge CA à configurer (1, 2 ou 3)."
+        }
+      }
+    },
+    "stop_charging": {
+      "name": "Arrêter la charge CA",
+      "description": "Désactive AC Charge Enable sur l'onduleur et réinitialise éventuellement un créneau horaire à 00:00-00:00.",
+      "fields": {
+        "device_id": {
+          "name": "Appareil",
+          "description": "Le dongle ou l'onduleur Lumen sur lequel arrêter la charge."
+        },
+        "reset_slot": {
+          "name": "Réinitialiser le créneau",
+          "description": "Créneau de planification de charge CA optionnel (1, 2 ou 3) à réinitialiser à 00:00-00:00."
+        }
+      }
+    }
+  }
+}

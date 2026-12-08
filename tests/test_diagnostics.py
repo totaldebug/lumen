@@ -25,7 +25,29 @@ async def test_diagnostics_redacts_sensitive_fields_and_includes_registers(
     assert diag["coordinator"]["hold_poll_count"] >= 1
     assert diag["coordinator"]["failed_updates"] == 0
     assert diag["coordinator"]["is_recovering"] is False
+    assert diag["coordinator"]["battery_last_seen"] == {}
+
+    coordinator = setup_lumen.runtime_data
+    assert "inverter" in diag
+    assert diag["inverter"]["inverter_model"] == coordinator.data.get("inverter_model")
+    assert diag["inverter"]["firmware_version"] == coordinator.data.get("firmware_version")
 
     assert "1" in diag["registers"]["input"]
     assert "64" in diag["registers"]["hold"]
     assert diag["discovery"]["unknown_count"] == len(diag["discovery"]["unknown"])
+
+
+async def test_diagnostics_includes_populated_inverter_metadata(
+    hass: HomeAssistant, setup_lumen: MockConfigEntry
+) -> None:
+    """Diagnostics exposes inverter_model and firmware_version unredacted when decoded."""
+    coordinator = setup_lumen.runtime_data
+    coordinator.data["inverter_model"] = "LXP-EU 12K"
+    coordinator.data["firmware_version"] = "FAAB-2122"
+
+    diag = await async_get_config_entry_diagnostics(hass, setup_lumen)
+
+    assert diag["inverter"] == {
+        "inverter_model": "LXP-EU 12K",
+        "firmware_version": "FAAB-2122",
+    }

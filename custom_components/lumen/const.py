@@ -19,14 +19,28 @@ CONF_READ_ONLY: Final = "read_only"
 CONF_ENABLE_DEVICE_GROUPING: Final = "enable_device_grouping"
 CONF_BATTERY_VOLTAGE_CLASS: Final = "battery_voltage_class"
 CONF_ENABLE_7DAY_SCHEDULES: Final = "enable_7day_schedules"
+CONF_UNIT_ID: Final = "unit_id"
+CONF_SERIAL_PORT: Final = "serial_port"
+CONF_BAUDRATE: Final = "baudrate"
+CONF_PARALLEL_GROUP: Final = "parallel_group"
 
 # Connection modes (see the transport abstraction in the project plan).
 MODE_CLIENT: Final = "client"  # Home Assistant dials the dongle (default)
 MODE_SERVER: Final = "server"  # the dongle dials Home Assistant
+MODE_MODBUS_TCP: Final = "modbus_tcp"  # direct RS485-to-Ethernet (e.g. Waveshare)
+MODE_MODBUS_RTU: Final = "modbus_rtu"  # direct USB-RS485 serial
+CONNECTION_MODES: Final = (MODE_CLIENT, MODE_SERVER, MODE_MODBUS_TCP, MODE_MODBUS_RTU)
 
 DEFAULT_NAME: Final = "Lumen"
 DEFAULT_PORT: Final = 8000
+DEFAULT_MODBUS_TCP_PORT: Final = 502
 DEFAULT_MODE: Final = MODE_CLIENT
+DEFAULT_UNIT_ID: Final = 1
+DEFAULT_SERIAL_PORT: Final = "/dev/ttyUSB0"
+DEFAULT_BAUDRATE: Final = 19200
+DEFAULT_MODBUS_TCP_DONGLE_SERIAL: Final = "MODBUSTCP0"
+DEFAULT_MODBUS_RTU_DONGLE_SERIAL: Final = "MODBUSRTU0"
+DEFAULT_PARALLEL_GROUP: Final = ""
 
 CONNECT_TIMEOUT: Final = 5.0
 
