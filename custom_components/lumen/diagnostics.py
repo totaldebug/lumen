@@ -21,6 +21,7 @@ async def async_get_config_entry_diagnostics(
 ) -> dict[str, Any]:
     """Return redacted diagnostics for a Lumen config entry."""
     coordinator = entry.runtime_data
+    data = coordinator.data or {}
     input_regs = coordinator.raw_input_snapshot()
     hold_regs = coordinator.raw_hold_snapshot()
     unknown_registers = [
@@ -56,6 +57,13 @@ async def async_get_config_entry_diagnostics(
             "rejected_corrupt_frames": coordinator.rejected_corrupt_frames,
             "block_size": coordinator.block_size,
             "connection_retries": coordinator.connection_retries,
+            "battery_last_seen": {
+                serial: ts.isoformat() for serial, ts in sorted(coordinator.battery_last_seen.items())
+            },
+        },
+        "inverter": {
+            "inverter_model": data.get("inverter_model"),
+            "firmware_version": data.get("firmware_version"),
         },
         "registers": {
             "input": {str(address): value for address, value in sorted(input_regs.items())},

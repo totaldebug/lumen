@@ -11,15 +11,18 @@ discovery all come from the Home-Assistant-free ``luxmodbus`` library.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import logging
 from collections.abc import Callable
 from datetime import datetime, timedelta
+from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.entity import DeviceInfo
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -98,6 +101,45 @@ from .const import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+# HA 2026.8+ deprecated `via_device` in favour of `via_device_id`, and HA 2026.11+
+# converted DeviceInfo from a TypedDict to a dataclass with `.as_dict()`.
+_SUPPORTS_VIA_DEVICE_ID = "via_device_id" in inspect.signature(dr.DeviceRegistry.async_get_or_create).parameters
+
+
+def _device_info_as_dict(info: DeviceInfo) -> dict[str, Any]:
+    """Return a plain dict for ``DeviceInfo`` across dataclass and TypedDict HA releases."""
+    as_dict = getattr(info, "as_dict", None)
+    if callable(as_dict):
+        return dict(as_dict())
+    return dict(info)
+
+
+def _build_device_info(
+    *,
+    identifiers: set[tuple[str, str]],
+    name: str,
+    manufacturer: str,
+    model: str,
+    serial_number: str | None = None,
+    via_device_id: str | None = None,
+    via_device: tuple[str, str] | None = None,
+) -> DeviceInfo:
+    """Build a ``DeviceInfo`` using ``via_device_id`` on HA 2026.8+ and ``via_device`` on older HA."""
+    kwargs: dict[str, Any] = {
+        "identifiers": identifiers,
+        "name": name,
+        "manufacturer": manufacturer,
+        "model": model,
+    }
+    if serial_number is not None:
+        kwargs["serial_number"] = serial_number
+    if _SUPPORTS_VIA_DEVICE_ID and via_device_id is not None:
+        kwargs["via_device_id"] = via_device_id
+    elif via_device is not None:
+        kwargs["via_device"] = via_device
+    return DeviceInfo(**kwargs)  # type: ignore[typeddict-item]
+
 
 # Listener notified with the registers discovered in a single ingest.
 type DiscoveryListener = Callable[[list[UnknownRegister]], None]
@@ -264,6 +306,9 @@ class LumenCoordinator(DataUpdateCoordinator[LumenData]):
         self._serial = inverter_serial
         self._raw: dict[RegisterBank, dict[int, int]] = {RegisterBank.INPUT: {}, RegisterBank.HOLD: {}}
         self._raw_battery: dict[int, int] = {}
+        self._battery_cache: dict[str, dict[str, float | int | str]] = {}
+        self._battery_raw_cache: dict[str, dict[int, int]] = {}
+        self._battery_last_seen: dict[str, datetime] = {}
         self.batteries: dict[str, dict[str, float | int | str]] = {}
         self.last_received: datetime | None = None
         self._pending: set[tuple[int, int]] = set()
@@ -281,26 +326,51 @@ class LumenCoordinator(DataUpdateCoordinator[LumenData]):
         self.discovery = DiscoveryStore.from_registers()
         self.serial_id = dongle_serial.decode("ascii", "replace")
         self.inverter_id = inverter_serial.decode("ascii", "replace")
+        self._device_name = entry.title
+        self._dongle_device_id: str | None = None
+        self._inverter_device_id: str | None = None
         self._discovery_store: Store[dict] = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{self.serial_id}.discovery")
         self._discovery_listeners: list[DiscoveryListener] = []
-        # The dongle is the communication gateway; the inverter hangs off it via
-        # via_device, so Home Assistant shows a Dongle -> Inverter hierarchy.
-        self.dongle_device_info = DeviceInfo(
+        # The dongle is the communication gateway; the inverter hangs off it so
+        # Home Assistant shows a Dongle -> Inverter hierarchy.
+        self.dongle_device_info = _build_device_info(
             identifiers={(DOMAIN, self.serial_id)},
-            name=f"{entry.title} Dongle",
+            name=f"{self._device_name} Dongle",
             manufacturer=MANUFACTURER,
             model="Datalogger Dongle",
             serial_number=self.serial_id,
         )
-        self.device_info = DeviceInfo(
+        self.device_info = self._make_inverter_device_info()
+        self._unsubscribe = transport.on_frame(self._on_frame)
+
+    def _make_inverter_device_info(self) -> DeviceInfo:
+        """Build the inverter ``DeviceInfo``, linked to the dongle when serials differ."""
+        has_distinct_dongle = self.inverter_id != self.serial_id
+        return _build_device_info(
             identifiers={(DOMAIN, self.inverter_id)},
-            name=entry.title,
+            name=self._device_name,
             manufacturer=MANUFACTURER,
             model="LuxPower Inverter",
             serial_number=self.inverter_id,
-            via_device=(DOMAIN, self.serial_id),
+            via_device_id=self._dongle_device_id if has_distinct_dongle else None,
+            via_device=(DOMAIN, self.serial_id) if has_distinct_dongle else None,
         )
-        self._unsubscribe = transport.on_frame(self._on_frame)
+
+    def register_devices(self, entry_id: str) -> None:
+        """Register the dongle and inverter devices and cache their registry IDs."""
+        dev_reg = dr.async_get(self.hass)
+        if self.inverter_id != self.serial_id:
+            dongle_entry = dev_reg.async_get_or_create(
+                config_entry_id=entry_id,
+                **_device_info_as_dict(self.dongle_device_info),
+            )
+            self._dongle_device_id = dongle_entry.id
+            self.device_info = self._make_inverter_device_info()
+        inverter_entry = dev_reg.async_get_or_create(
+            config_entry_id=entry_id,
+            **_device_info_as_dict(self.device_info),
+        )
+        self._inverter_device_id = inverter_entry.id
 
     @property
     def failed_updates(self) -> int:
@@ -370,11 +440,12 @@ class LumenCoordinator(DataUpdateCoordinator[LumenData]):
         if resolved_group is None:
             return self.device_info
         slug = resolved_group.lower().replace(" ", "_")
-        return DeviceInfo(
+        return _build_device_info(
             identifiers={(DOMAIN, f"{self.inverter_id}_{slug}")},
-            name=f"{self.device_info['name']} {resolved_group}",
+            name=f"{self._device_name} {resolved_group}",
             manufacturer=MANUFACTURER,
             model=f"LuxPower Inverter ({resolved_group})",
+            via_device_id=self._inverter_device_id,
             via_device=(DOMAIN, self.inverter_id),
         )
 
@@ -390,18 +461,27 @@ class LumenCoordinator(DataUpdateCoordinator[LumenData]):
 
     def battery_device_info(self, serial: str) -> DeviceInfo:
         """Build DeviceInfo for a BMS battery sub-device nested under the inverter."""
-        return DeviceInfo(
+        return _build_device_info(
             identifiers={(DOMAIN, f"{self.inverter_id}_battery_{serial}")},
-            name=f"{self.device_info['name']} Battery {serial}",
+            name=f"{self._device_name} Battery {serial}",
             manufacturer=MANUFACTURER,
             model="LuxPower Battery",
             serial_number=serial,
+            via_device_id=self._inverter_device_id,
             via_device=(DOMAIN, self.inverter_id),
         )
 
+    @property
+    def battery_last_seen(self) -> dict[str, datetime]:
+        """Return a shallow copy of per-battery last-seen UTC timestamps."""
+        return dict(self._battery_last_seen)
+
     def battery_raw_snapshot(self) -> dict[str, dict[int, int]]:
         """Return raw per-battery register offsets for diagnostics."""
-        return extract_battery_raw_blocks(self._raw_battery)
+        snapshot = {serial: dict(offsets) for serial, offsets in self._battery_raw_cache.items()}
+        for serial, offsets in extract_battery_raw_blocks(self._raw_battery).items():
+            snapshot[serial] = dict(offsets)
+        return snapshot
 
     def raw_input_snapshot(self) -> dict[int, int]:
         """Return a shallow copy of the raw input registers for diagnostics."""
@@ -477,7 +557,9 @@ class LumenCoordinator(DataUpdateCoordinator[LumenData]):
         inverter_dt = decode_inverter_time(hold)
         if inverter_dt is not None:
             data["inverter_time"] = inverter_dt.strftime("%Y-%m-%d %H:%M:%S")
-        self.batteries = decode_battery_blocks(self._raw_battery)
+        for serial, pack in decode_battery_blocks(self._raw_battery).items():
+            self._battery_cache[serial] = pack
+        self.batteries = dict(self._battery_cache)
         return data
 
     def _wrap(self, data_frame: DataFrame) -> bytes:
@@ -550,8 +632,14 @@ class LumenCoordinator(DataUpdateCoordinator[LumenData]):
         """Merge a read response into the raw store for ``bank`` and feed discovery."""
         values = decode_read_response(data_frame)
         if bank is RegisterBank.INPUT and data_frame.register >= BATTERY_INFO_START_REGISTER:
-            self.last_received = dt_util.utcnow()
+            now = dt_util.utcnow()
+            self.last_received = now
             self._raw_battery.update(values)
+            for serial, pack in decode_battery_blocks(values).items():
+                self._battery_cache[serial] = pack
+                self._battery_last_seen[serial] = now
+            for serial, offsets in extract_battery_raw_blocks(values).items():
+                self._battery_raw_cache[serial] = dict(offsets)
         elif bank is RegisterBank.HOLD and not is_hold_data_sane(values):
             self._rejected_corrupt_frames += 1
             _LOGGER.warning(

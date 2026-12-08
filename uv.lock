@@ -2319,6 +2319,8 @@ version = "0.3.1"
 source = { editable = "../luxmodbus" }
 
 [package.metadata]
+requires-dist = [{ name = "pyserial", marker = "extra == 'serial'", specifier = ">=3.5" }]
+provides-extras = ["serial"]
 
 [package.metadata.requires-dev]
 dev = [
