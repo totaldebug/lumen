@@ -1,10 +1,10 @@
 {
   "domain": "lumen",
   "name": "LuxPower Inverter (Lumen)",
-  "codeowners": ["@totaldebug"],
   "categories": [
     "energy.solar_batteries"
   ],
+  "codeowners": ["@totaldebug"],
   "config_flow": true,
   "documentation": "https://github.com/totaldebug/lumen",
   "integration_type": "device",

@@ -229,3 +229,19 @@ async def test_setup_with_matching_dongle_and_inverter_serials_avoids_self_via_d
     assert device is not None
     assert device.via_device_id is None
     assert device.model == "LuxPower Inverter"
+
+
+def test_manifest_keys_sorted_and_config_schema_defined() -> None:
+    """Manifest keys follow hassfest ordering and CONFIG_SCHEMA is defined."""
+    import json
+    from pathlib import Path
+
+    import custom_components.lumen as lumen_init
+
+    assert hasattr(lumen_init, "CONFIG_SCHEMA")
+    assert callable(lumen_init.CONFIG_SCHEMA)
+
+    manifest_path = Path(__file__).resolve().parent.parent / "custom_components" / "lumen" / "manifest.json"
+    keys = list(json.loads(manifest_path.read_text(encoding="utf-8")).keys())
+    assert keys[:2] == ["domain", "name"]
+    assert keys[2:] == sorted(keys[2:])

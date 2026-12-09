@@ -57,9 +57,10 @@ def test_build_assets_generates_icons_wordmarks_and_brand_files(tmp_path: Path) 
     expected_brand = {
         "icon.png": (256, 256),
         "icon@2x.png": (512, 512),
-        "logo.png": (512, 512),
-        "logo@2x.png": (512, 512),
-        "dark_logo.png": (512, 512),
+        "logo.png": (450, 130),
+        "logo@2x.png": (900, 260),
+        "dark_logo.png": (450, 130),
+        "dark_logo@2x.png": (900, 260),
     }
     for filename, expected_size in expected_brand.items():
         path = brand_dir / filename
@@ -67,6 +68,10 @@ def test_build_assets_generates_icons_wordmarks_and_brand_files(tmp_path: Path) 
         with Image.open(path) as img:
             assert img.size == expected_size
             assert img.mode == "RGBA"
+
+    assert (brand_dir / "logo.png").read_bytes() != (brand_dir / "dark_logo.png").read_bytes()
+    assert (brand_dir / "logo.png").read_bytes() != (brand_dir / "logo@2x.png").read_bytes()
+    assert (brand_dir / "dark_logo.png").read_bytes() != (brand_dir / "dark_logo@2x.png").read_bytes()
 
 
 def test_build_assets_works_without_wordmarks(tmp_path: Path) -> None:
@@ -83,6 +88,11 @@ def test_build_assets_works_without_wordmarks(tmp_path: Path) -> None:
 
     assert (branding_dir / "assets" / "icon.png").exists()
     assert not (branding_dir / "assets" / "logo.png").exists()
+    assert not (brand_dir / "dark_logo.png").exists()
+    assert not (brand_dir / "dark_logo@2x.png").exists()
     with Image.open(brand_dir / "logo.png") as img:
+        assert img.size == (256, 256)
+        assert img.mode == "RGBA"
+    with Image.open(brand_dir / "logo@2x.png") as img:
         assert img.size == (512, 512)
         assert img.mode == "RGBA"

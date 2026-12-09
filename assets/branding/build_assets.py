@@ -53,21 +53,27 @@ def build_assets(
         # Home Assistant local brand directory (custom_components/lumen/brand/)
         _save_resized(icon_rgba, brand_dir / "icon.png", (256, 256))
         _save_resized(icon_rgba, brand_dir / "icon@2x.png", (512, 512))
-        _save_resized(icon_rgba, brand_dir / "logo.png", (512, 512))
-        _save_resized(icon_rgba, brand_dir / "logo@2x.png", (512, 512))
-        _save_resized(icon_rgba, brand_dir / "dark_logo.png", (512, 512))
+        if not wordmark_light_source.exists():
+            _save_resized(icon_rgba, brand_dir / "logo.png", (256, 256))
+            _save_resized(icon_rgba, brand_dir / "logo@2x.png", (512, 512))
 
-    # Wordmarks for README / HACS / external brand usage
+    # Wordmarks for README / HACS / HA local brand usage.
+    # HA brands convention: logo.png is light theme, dark_logo.png is dark theme,
+    # with shortest side 128-256px (1x) and 256-512px (@2x).
     if wordmark_dark_source.exists():
         with Image.open(wordmark_dark_source) as wordmark_dark_img:
             wordmark_dark_rgba = wordmark_dark_img.convert("RGBA")
             _save_resized(wordmark_dark_rgba, out_dir / "logo.png", (900, 260))
             _save_resized(wordmark_dark_rgba, out_dir / "logo@2x.png", (1800, 520))
+            _save_resized(wordmark_dark_rgba, brand_dir / "dark_logo.png", (450, 130))
+            _save_resized(wordmark_dark_rgba, brand_dir / "dark_logo@2x.png", (900, 260))
 
     if wordmark_light_source.exists():
         with Image.open(wordmark_light_source) as wordmark_light_img:
             wordmark_light_rgba = wordmark_light_img.convert("RGBA")
             _save_resized(wordmark_light_rgba, out_dir / "logo-light.png", (900, 260))
+            _save_resized(wordmark_light_rgba, brand_dir / "logo.png", (450, 130))
+            _save_resized(wordmark_light_rgba, brand_dir / "logo@2x.png", (900, 260))
 
     print(f"Wrote assets to {out_dir} and {brand_dir}")
 

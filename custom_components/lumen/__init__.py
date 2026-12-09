@@ -6,6 +6,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, CONF_PORT, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.typing import ConfigType
@@ -51,6 +52,7 @@ from .const import (
     DEFAULT_SCAN_INTERVAL,
     DEFAULT_SERIAL_PORT,
     DEFAULT_UNIT_ID,
+    DOMAIN,
     MODE_CLIENT,
     MODE_MODBUS_RTU,
     MODE_MODBUS_TCP,
@@ -77,6 +79,8 @@ READ_ONLY_PLATFORMS: list[Platform] = [
 ]
 
 type LumenConfigEntry = ConfigEntry[LumenCoordinator]
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:

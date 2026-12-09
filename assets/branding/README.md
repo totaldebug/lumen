@@ -20,7 +20,7 @@ The Lumen mark combines a cyan **L** frame with a glowing amber light beam - rep
 | `assets/icon-{48,64,128,256,512}.png` | Favicon / various raster sizes |
 | `assets/logo.png`, `assets/logo@2x.png` | Wordmark raster for dark backgrounds (900x260 / 1800x520) |
 | `assets/logo-light.png` | Wordmark raster for light backgrounds (900x260) |
-| `custom_components/lumen/brand/*.png` | Local Home Assistant integration brand assets (`icon.png`, `icon@2x.png`, `logo.png`, `logo@2x.png`, `dark_logo.png`) |
+| `custom_components/lumen/brand/*.png` | Local Home Assistant integration brand assets (`icon.png`, `icon@2x.png`, `logo.png`, `logo@2x.png`, `dark_logo.png`, `dark_logo@2x.png`) |
 | `build_assets.py` | Regenerate all PNGs in `assets/` and `custom_components/lumen/brand/` using Pillow |
 
 ## Rebuilding Assets
