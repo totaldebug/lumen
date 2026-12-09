@@ -137,17 +137,6 @@ Useful guides:
 
 ## Compatibility
 
-<<<<<<< HEAD
-1. Add this repository as a custom repository in Marketplace.
-2. Install **Lumen - LuxPower Inverter** and restart Home Assistant.
-3. Add the integration from **Settings -> Devices & Services** and select your connection mode (`client`, `server`, `modbus_tcp`, or `modbus_rtu`).
-   Leave the dongle and inverter serial fields blank in `client`, `modbus_tcp`, or `modbus_rtu` mode to auto-detect them.
-||||||| parent of 59e381a (chore(branding): build brand assets from PNGs and update README style)
-1. Add this repository as a custom repository in HACS (category: *Integration*).
-2. Install **Lumen - LuxPower Inverter** and restart Home Assistant.
-3. Add the integration from **Settings -> Devices & Services** and select your connection mode (`client`, `server`, `modbus_tcp`, or `modbus_rtu`).
-   Leave the dongle and inverter serial fields blank in `client`, `modbus_tcp`, or `modbus_rtu` mode to auto-detect them.
-=======
 ### Home Assistant Versions
 
 | Lumen Version | HA Version | Notes |
@@ -165,7 +154,6 @@ Useful guides:
 
 > Encrypted `E-WIFI ENC` and `E-LAN ENC` dongles do not accept local TCP connections over port 8000.
 > See [Encrypted Dongle Alternatives](docs/encrypted-dongle-alternatives.md) for local RS485 (`modbus_tcp` / `modbus_rtu`) and firmware options.
->>>>>>> 59e381a (chore(branding): build brand assets from PNGs and update README style)
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
