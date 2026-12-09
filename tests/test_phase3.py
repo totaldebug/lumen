@@ -80,9 +80,9 @@ async def test_device_grouping_creates_subdevices_and_removal_check(hass: HomeAs
     dev_reg = dr.async_get(hass)
     ent_reg = er.async_get(hass)
 
-    inverter = dev_reg.async_get_device(identifiers={(DOMAIN, "1234567890")})
-    pv_device = dev_reg.async_get_device(identifiers={(DOMAIN, "1234567890_pv")})
-    grid_device = dev_reg.async_get_device(identifiers={(DOMAIN, "1234567890_grid")})
+    inverter = dev_reg.async_get_device_by_identifier((DOMAIN, "1234567890"), entry.entry_id)
+    pv_device = dev_reg.async_get_device_by_identifier((DOMAIN, "1234567890_pv"), entry.entry_id)
+    grid_device = dev_reg.async_get_device_by_identifier((DOMAIN, "1234567890_grid"), entry.entry_id)
     assert inverter is not None
     assert pv_device is not None and pv_device.via_device_id == inverter.id
     assert grid_device is not None and grid_device.via_device_id == inverter.id

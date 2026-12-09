@@ -55,8 +55,8 @@ async def test_inverter_is_connected_via_dongle(hass: HomeAssistant) -> None:
         await hass.async_block_till_done()
 
     device_registry = dr.async_get(hass)
-    dongle = device_registry.async_get_device(identifiers={(DOMAIN, "BA12345678")})
-    inverter = device_registry.async_get_device(identifiers={(DOMAIN, "1234567890")})
+    dongle = device_registry.async_get_device_by_identifier((DOMAIN, "BA12345678"), entry.entry_id)
+    inverter = device_registry.async_get_device_by_identifier((DOMAIN, "1234567890"), entry.entry_id)
     assert dongle is not None
     assert inverter is not None
     assert inverter.via_device_id == dongle.id
@@ -225,7 +225,7 @@ async def test_setup_with_matching_dongle_and_inverter_serials_avoids_self_via_d
 
     assert entry.state is ConfigEntryState.LOADED
     dev_reg = dr.async_get(hass)
-    device = dev_reg.async_get_device(identifiers={(DOMAIN, "BA30502398")})
+    device = dev_reg.async_get_device_by_identifier((DOMAIN, "BA30502398"), entry.entry_id)
     assert device is not None
     assert device.via_device_id is None
     assert device.model == "LuxPower Inverter"

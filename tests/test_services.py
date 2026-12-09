@@ -11,9 +11,9 @@ INVERTER_SERIAL = "1234567890"
 
 def _inverter_device_id(hass: HomeAssistant) -> str:
     """Return the registry id of the inverter device."""
-    device = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, INVERTER_SERIAL)})
-    assert device is not None
-    return device.id
+    devices = dr.async_get(hass).async_get_devices(identifiers={(DOMAIN, INVERTER_SERIAL)})
+    assert len(devices) == 1
+    return devices[0].id
 
 
 async def test_write_register_service(hass: HomeAssistant, setup_lumen: MockConfigEntry) -> None:

@@ -8,7 +8,7 @@ authors = [
 license = { text = "MIT" }
 readme = "README.md"
 keywords = ["luxpower", "home-assistant", "hacs", "inverter", "solar", "modbus"]
-requires-python = ">=3.13.2"
+requires-python = ">=3.14.2"
 
 [dependency-groups]
 dev = [
@@ -26,6 +26,11 @@ dev = [
 # not as a built wheel, so uv treats it as a non-package workspace.
 [tool.uv]
 package = false
+# Override homeassistant 2026.10.4's pillow==12.3.0 pin to resolve Pillow CVEs
+# (remove once pytest-homeassistant-custom-component updates to HA 2026.12+).
+override-dependencies = [
+    "pillow>=13.0.0",
+]
 
 [tool.uv.sources]
 luxmodbus = { path = "../luxmodbus", editable = true }
@@ -44,7 +49,7 @@ known-first-party = ["custom_components"]
 section-order = ["future", "standard-library", "third-party", "first-party", "local-folder"]
 
 [tool.mypy]
-python_version = "3.13"
+python_version = "3.14"
 warn_unused_configs = true
 
 [[tool.mypy.overrides]]
