@@ -8,7 +8,7 @@
 [![Issues][issues-shield]][issues-url]
 
 [![MIT License][license-shield]][license-url]
-[![hacs][hacs-shield]][hacs-url]
+[![Open your Home Assistant instance and open a repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=totaldebug&repository=lumen&category=integration)
 
 <!-- PROJECT HEADER -->
 <br />
@@ -94,7 +94,7 @@ out.
 
 ## Installation
 
-1. Add this repository as a custom repository in HACS (category: *Integration*).
+1. Add this repository as a custom repository in Marketplace.
 2. Install **Lumen - LuxPower Inverter** and restart Home Assistant.
 3. Add the integration from **Settings -> Devices & Services** and select your connection mode (`client`, `server`, `modbus_tcp`, or `modbus_rtu`).
    Leave the dongle and inverter serial fields blank in `client`, `modbus_tcp`, or `modbus_rtu` mode to auto-detect them.
