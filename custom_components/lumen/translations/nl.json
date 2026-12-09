@@ -1,0 +1,176 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Verbinden met je LuxPower-omvormer",
+        "description": "Voer je verbindingsgegevens in. Ondersteunt wifi-dongle (client- of servermodus), Modbus TCP (RS485-to-Ethernet) en Modbus RTU (USB-RS485). Laat serienummers leeg in client- of Modbus-modus om ze automatisch te detecteren.",
+        "data": {
+          "name": "Naam",
+          "host": "Host",
+          "port": "Poort",
+          "mode": "Verbindingsmodus",
+          "dongle_serial": "Dongle-serienummer (leeg laten voor automatische detectie)",
+          "serial": "Omvormer-serienummer (leeg laten voor automatische detectie)",
+          "unit_id": "Modbus-unit-ID (Modbus TCP/RTU)",
+          "serial_port": "Seriële poort (Modbus RTU)",
+          "baudrate": "Baudrate (Modbus RTU)",
+          "parallel_group": "Naam parallelle omvormergroep (optioneel)",
+          "poll_interval": "Polling-interval (seconden)",
+          "register_block_size": "Registerblokgrootte",
+          "connection_retries": "Schrijf- / verbindingspogingen",
+          "rated_power": "Nominaal vermogen omvormer (W)",
+          "battery_entities": "Batterij-BMS-monitoring (none, auto of kommagescheiden serienummers)",
+          "read_only": "Alleen-lezen-modus (bedieningselementen als sensoren weergeven)",
+          "enable_device_grouping": "Entiteiten groeperen in subapparaten (PV, Net, EPS, Batterij, enz.)",
+          "battery_voltage_class": "Batterijspanningsklasse (V)",
+          "enable_7day_schedules": "7-daagse schemaregisters inschakelen (500-723)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Kan geen verbinding maken met de dongle. Controleer de host, poort en bereikbaarheid.",
+      "invalid_serial": "De serienummers van de dongle en omvormer moeten elk precies 10 tekens lang zijn."
+    },
+    "abort": {
+      "already_configured": "Deze dongle is al geconfigureerd."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Lumen configureren",
+        "description": "Werk de verbindings- en polling-instellingen voor je LuxPower-dongle bij.",
+        "data": {
+          "host": "Host",
+          "port": "Poort",
+          "mode": "Verbindingsmodus",
+          "dongle_serial": "Dongle-serienummer (leeg laten voor automatische detectie)",
+          "serial": "Omvormer-serienummer (leeg laten voor automatische detectie)",
+          "unit_id": "Modbus-unit-ID (Modbus TCP/RTU)",
+          "serial_port": "Seriële poort (Modbus RTU)",
+          "baudrate": "Baudrate (Modbus RTU)",
+          "parallel_group": "Naam parallelle omvormergroep (optioneel)",
+          "poll_interval": "Polling-interval (seconden)",
+          "register_block_size": "Registerblokgrootte",
+          "connection_retries": "Schrijf- / verbindingspogingen",
+          "rated_power": "Nominaal vermogen omvormer (W)",
+          "battery_entities": "Batterij-BMS-monitoring (none, auto of kommagescheiden serienummers)",
+          "read_only": "Alleen-lezen-modus (bedieningselementen als sensoren weergeven)",
+          "enable_device_grouping": "Entiteiten groeperen in subapparaten (PV, Net, EPS, Batterij, enz.)",
+          "battery_voltage_class": "Batterijspanningsklasse (V)",
+          "enable_7day_schedules": "7-daagse schemaregisters inschakelen (500-723)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Kan geen verbinding maken met de dongle. Controleer de host, poort en bereikbaarheid.",
+      "invalid_serial": "De serienummers van de dongle en omvormer moeten elk precies 10 tekens lang zijn."
+    }
+  },
+  "services": {
+    "write_register": {
+      "name": "Register schrijven",
+      "description": "Schrijft een waarde naar een enkel hold-register op de omvormer. Bedoeld voor geavanceerd gebruik, zoals het instellen van een door ontdekking gevonden register dat nog niet als entiteit wordt weergegeven.",
+      "fields": {
+        "device_id": {
+          "name": "Apparaat",
+          "description": "De Lumen-dongle of omvormer om naar te schrijven."
+        },
+        "register": {
+          "name": "Register",
+          "description": "Het adres van het hold-register (0-65535)."
+        },
+        "value": {
+          "name": "Waarde",
+          "description": "De 16-bits waarde om te schrijven (0-65535)."
+        }
+      }
+    },
+    "read_register": {
+      "name": "Register lezen",
+      "description": "Leest op verzoek een enkel register en retourneert de ruwe waarde, zonder te wachten op de volgende poll.",
+      "fields": {
+        "device_id": {
+          "name": "Apparaat",
+          "description": "De Lumen-dongle of omvormer om uit te lezen."
+        },
+        "register": {
+          "name": "Register",
+          "description": "Het registeradres (0-65535)."
+        },
+        "bank": {
+          "name": "Bank",
+          "description": "Welke registerbank gelezen moet worden: input (telemetrie) of hold (instellingen)."
+        }
+      }
+    },
+    "discover_sweep": {
+      "name": "Registers ontdekken",
+      "description": "Leest input- en hold-registers over een breed bereik zodat de ontdekkingsopslag registers leert kennen die Lumen normaal niet pollt. Alleen lezen; er wordt niets geschreven. De sensor voor niet-gedecodeerde registers wordt bijgewerkt met wat wordt gevonden.",
+      "fields": {
+        "device_id": {
+          "name": "Apparaat",
+          "description": "De Lumen-dongle of omvormer om te scannen."
+        },
+        "input_end": {
+          "name": "Einde input-registers",
+          "description": "Lees input-registers van 0 tot (maar niet inclusief) dit adres."
+        },
+        "hold_end": {
+          "name": "Einde hold-registers",
+          "description": "Lees hold-registers van 0 tot (maar niet inclusief) dit adres."
+        }
+      }
+    },
+    "sync_time": {
+      "name": "Omvormertijd synchroniseren",
+      "description": "Synchroniseert de klokregisters van de omvormer (HOLD 12-14) met de huidige lokale tijd van Home Assistant.",
+      "fields": {
+        "device_id": {
+          "name": "Apparaat",
+          "description": "De Lumen-dongle of omvormer om te synchroniseren."
+        }
+      }
+    },
+    "start_charging": {
+      "name": "AC-laden starten",
+      "description": "Schakelt AC-netladen in voor een opgegeven duur door een AC-laadschemaslot te configureren en AC Charge Enable in te schakelen.",
+      "fields": {
+        "device_id": {
+          "name": "Apparaat",
+          "description": "De Lumen-dongle of omvormer waarop het laden gestart moet worden."
+        },
+        "duration_minutes": {
+          "name": "Duur (minuten)",
+          "description": "Hoe lang vanaf nu geladen moet worden (1-1440 minuten)."
+        },
+        "charge_rate": {
+          "name": "AC-laadsnelheid (%)",
+          "description": "Optioneel percentage voor AC-laadvermogen (0-100)."
+        },
+        "soc_limit": {
+          "name": "Doel-SOC (%)",
+          "description": "Optionele SOC-limiet voor AC-batterijladen in procenten (0-100)."
+        },
+        "slot": {
+          "name": "Schemaslot",
+          "description": "AC-laadschemaslot om te configureren (1, 2 of 3)."
+        }
+      }
+    },
+    "stop_charging": {
+      "name": "AC-laden stoppen",
+      "description": "Schakelt AC Charge Enable op de omvormer uit en zet optioneel een schemaslot terug op 00:00-00:00.",
+      "fields": {
+        "device_id": {
+          "name": "Apparaat",
+          "description": "De Lumen-dongle of omvormer waarop het laden gestopt moet worden."
+        },
+        "reset_slot": {
+          "name": "Schemaslot resetten",
+          "description": "Optioneel AC-laadschemaslot (1, 2 of 3) om terug te zetten naar 00:00-00:00."
+        }
+      }
+    }
+  }
+}

@@ -69,3 +69,67 @@ discover_sweep:
           min: 1
           max: 65536
           mode: box
+
+sync_time:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: lumen
+
+start_charging:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: lumen
+    duration_minutes:
+      default: 60
+      example: 60
+      selector:
+        number:
+          min: 1
+          max: 1440
+          unit_of_measurement: min
+          mode: box
+    charge_rate:
+      example: 100
+      selector:
+        number:
+          min: 0
+          max: 100
+          unit_of_measurement: "%"
+          mode: box
+    soc_limit:
+      example: 100
+      selector:
+        number:
+          min: 0
+          max: 100
+          unit_of_measurement: "%"
+          mode: box
+    slot:
+      default: 1
+      example: 1
+      selector:
+        number:
+          min: 1
+          max: 3
+          mode: box
+
+stop_charging:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: lumen
+    reset_slot:
+      example: 1
+      selector:
+        number:
+          min: 1
+          max: 3
+          mode: box

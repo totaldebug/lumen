@@ -2,15 +2,28 @@
   "config": {
     "step": {
       "user": {
-        "title": "Connect to your LuxPower dongle",
-        "description": "Enter your dongle's connection details. In client mode Home Assistant dials the dongle; in server mode the dongle dials Home Assistant.",
+        "title": "Connect to your LuxPower inverter",
+        "description": "Enter your connection details. Supports Wi-Fi dongle (client or server mode), Modbus TCP (RS485-to-Ethernet), and Modbus RTU (USB-RS485). Leave serials blank in client or Modbus modes to auto-detect them.",
         "data": {
           "name": "Name",
           "host": "Host",
           "port": "Port",
           "mode": "Connection mode",
-          "dongle_serial": "Dongle serial",
-          "serial": "Inverter serial"
+          "dongle_serial": "Dongle serial (leave blank to auto-detect)",
+          "serial": "Inverter serial (leave blank to auto-detect)",
+          "unit_id": "Modbus unit ID (Modbus TCP/RTU)",
+          "serial_port": "Serial port (Modbus RTU)",
+          "baudrate": "Baud rate (Modbus RTU)",
+          "parallel_group": "Parallel inverter group name (optional)",
+          "poll_interval": "Polling interval (seconds)",
+          "register_block_size": "Register block size",
+          "connection_retries": "Write / connection retry attempts",
+          "rated_power": "Inverter rated power (W)",
+          "battery_entities": "Battery BMS monitoring (none, auto, or comma-separated serials)",
+          "read_only": "Read-only mode (expose controls as sensors)",
+          "enable_device_grouping": "Group entities into sub-devices (PV, Grid, EPS, Battery, etc.)",
+          "battery_voltage_class": "Battery voltage class (V)",
+          "enable_7day_schedules": "Enable 7-day schedule registers (500-723)"
         }
       }
     },
@@ -20,6 +33,38 @@
     },
     "abort": {
       "already_configured": "This dongle is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Configure Lumen",
+        "description": "Update connection and polling settings for your LuxPower dongle.",
+        "data": {
+          "host": "Host",
+          "port": "Port",
+          "mode": "Connection mode",
+          "dongle_serial": "Dongle serial (leave blank to auto-detect)",
+          "serial": "Inverter serial (leave blank to auto-detect)",
+          "unit_id": "Modbus unit ID (Modbus TCP/RTU)",
+          "serial_port": "Serial port (Modbus RTU)",
+          "baudrate": "Baud rate (Modbus RTU)",
+          "parallel_group": "Parallel inverter group name (optional)",
+          "poll_interval": "Polling interval (seconds)",
+          "register_block_size": "Register block size",
+          "connection_retries": "Write / connection retry attempts",
+          "rated_power": "Inverter rated power (W)",
+          "battery_entities": "Battery BMS monitoring (none, auto, or comma-separated serials)",
+          "read_only": "Read-only mode (expose controls as sensors)",
+          "enable_device_grouping": "Group entities into sub-devices (PV, Grid, EPS, Battery, etc.)",
+          "battery_voltage_class": "Battery voltage class (V)",
+          "enable_7day_schedules": "Enable 7-day schedule registers (500-723)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Failed to connect to the dongle. Check the host, port and that it is reachable.",
+      "invalid_serial": "The dongle and inverter serials must each be exactly 10 characters."
     }
   },
   "services": {
@@ -74,6 +119,56 @@
         "hold_end": {
           "name": "Hold end",
           "description": "Read hold registers from 0 up to (but not including) this address."
+        }
+      }
+    },
+    "sync_time": {
+      "name": "Sync inverter time",
+      "description": "Synchronises the inverter wall-clock registers (HOLD 12-14) to Home Assistant's current local time.",
+      "fields": {
+        "device_id": {
+          "name": "Device",
+          "description": "The Lumen dongle or inverter to synchronise."
+        }
+      }
+    },
+    "start_charging": {
+      "name": "Start AC charging",
+      "description": "Enables AC grid charging for a given duration by configuring an AC charge schedule slot and turning on AC Charge Enable.",
+      "fields": {
+        "device_id": {
+          "name": "Device",
+          "description": "The Lumen dongle or inverter to start charging."
+        },
+        "duration_minutes": {
+          "name": "Duration (minutes)",
+          "description": "How long to charge from now (1-1440 minutes)."
+        },
+        "charge_rate": {
+          "name": "AC charge rate (%)",
+          "description": "Optional AC charge power rate percentage (0-100)."
+        },
+        "soc_limit": {
+          "name": "Target SOC (%)",
+          "description": "Optional AC battery charge SOC limit percentage (0-100)."
+        },
+        "slot": {
+          "name": "Schedule slot",
+          "description": "AC charge schedule slot to configure (1, 2, or 3)."
+        }
+      }
+    },
+    "stop_charging": {
+      "name": "Stop AC charging",
+      "description": "Disables AC Charge Enable on the inverter and optionally resets a schedule slot to 00:00-00:00.",
+      "fields": {
+        "device_id": {
+          "name": "Device",
+          "description": "The Lumen dongle or inverter to stop charging."
+        },
+        "reset_slot": {
+          "name": "Reset schedule slot",
+          "description": "Optional AC charge schedule slot (1, 2, or 3) to reset to 00:00-00:00."
         }
       }
     }

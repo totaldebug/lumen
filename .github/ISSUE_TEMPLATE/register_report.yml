@@ -1,0 +1,46 @@
+name: 📡 Register Discovery / Hardware Report
+description: Share a register dump from luxmodbus-dump or Lumen Diagnostics to help add new registers or inverter models
+labels: ["type/register-discovery"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for contributing a register report!
+        You can generate a redacted dump using either:
+        - The standalone CLI: `luxmodbus-dump --host <ip> --format markdown` (supports Wi-Fi dongle, Modbus TCP, and Modbus RTU, plus `--diff` for toggling a single setting)
+        - Home Assistant: run `lumen.discover_sweep` (optional) and download **Diagnostics** from the Lumen integration page.
+  - type: input
+    id: inverter-model
+    attributes:
+      label: Inverter model
+      placeholder: e.g. LXP 5K Hybrid, EG4 18kPV, FlexBOSS21, SNA 6000
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: Inverter & dongle firmware version
+      placeholder: e.g. FAAB-2122 / Wi-Fi dongle v2.07 or RS485 Waveshare
+  - type: dropdown
+    id: connection-mode
+    attributes:
+      label: Connection method
+      options:
+        - Wi-Fi dongle (client mode, port 8000)
+        - Wi-Fi dongle (server mode)
+        - Direct RS485 via Modbus TCP (e.g. Waveshare)
+        - Direct RS485 via Modbus RTU (USB-RS485)
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: What are we looking for?
+      description: Mention any specific feature, setting you toggled (with `--diff`), or value shown in the LuxPower/EG4 app that does not match or is missing in Lumen.
+  - type: textarea
+    id: dump
+    attributes:
+      label: Redacted register dump or diff output
+      description: Paste the Markdown/JSON output from `luxmodbus-dump` or attach your redacted Lumen Diagnostics JSON file.
+    validations:
+      required: true

@@ -7,10 +7,10 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
-from luxmodbus import SELECT_REGISTERS, SelectRegister, decode_select, set_select
+from luxmodbus import SELECT_REGISTERS, SelectRegister, decode_select
 
 from .coordinator import LumenCoordinator
+from .entity import LumenEntity
 
 
 async def async_setup_entry(
@@ -23,10 +23,9 @@ async def async_setup_entry(
     async_add_entities(LumenSelect(coordinator, register) for register in SELECT_REGISTERS)
 
 
-class LumenSelect(CoordinatorEntity[LumenCoordinator], SelectEntity):
+class LumenSelect(LumenEntity, SelectEntity):
     """An enumerated bitfield within a hold register surfaced as a select."""
 
-    _attr_has_entity_name = True
     _attr_entity_category = EntityCategory.CONFIG
 
     def __init__(self, coordinator: LumenCoordinator, register: SelectRegister) -> None:
@@ -35,7 +34,7 @@ class LumenSelect(CoordinatorEntity[LumenCoordinator], SelectEntity):
         self._register = register
         self._attr_name = register.name
         self._attr_unique_id = f"{coordinator.serial_id}_{register.key}"
-        self._attr_device_info = coordinator.device_info
+        self._attr_device_info = coordinator.device_info_for_key(register.key)
         self._attr_options = list(register.options)
         self._attr_entity_registry_enabled_default = register.enabled_default
 
@@ -45,7 +44,10 @@ class LumenSelect(CoordinatorEntity[LumenCoordinator], SelectEntity):
         raw = self.coordinator.raw_hold(self._register.address)
         return decode_select(raw, self._register) if raw is not None else None
 
+    def _state_fingerprint(self) -> tuple[str | None]:
+        """Fingerprint the selected option to skip unchanged HA state writes."""
+        return (self.current_option,)
+
     async def async_select_option(self, option: str) -> None:
-        """Write the chosen option to the register via read-modify-write."""
-        current = self.coordinator.raw_hold(self._register.address) or 0
-        await self.coordinator.async_write_register(self._register.address, set_select(current, self._register, option))
+        """Write the chosen option to the register via serialized read-modify-write."""
+        await self.coordinator.async_set_select(self._register, option)
