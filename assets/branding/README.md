@@ -1,34 +1,37 @@
-# Lumen — Logo Assets
+# Lumen - Logo Assets
 
-The Lumen mark is an **aperture**: a cyan ring with a glowing amber core. It reads
-as a camera/lens aperture (light being measured), a sun, and an inverter status
-indicator — and ties to the project's discovery theme (shining light on the unknown).
+The Lumen mark combines a cyan **L** frame with a glowing amber light beam - representing solar energy, illumination, and the project's register-discovery theme (shining light on the unknown).
 
 ## Colours
+
 - Panel / background: `#0e1419`
-- Ring (cyan): `#4fd1c5` (gradient `#5fe0d2 → #2bb3a6`)
-- Core / signature accent (photon amber): `#ffb627` (gradient `#ffd06b → #e8920c`)
-- Text (dark bg): `#e8eef2` · subtitle `#9fb0bd`
+- Frame (cyan): `#4fd1c5` (gradient `#5fe0d2 -> #2bb3a6`)
+- Core / signature accent (photon amber): `#ffb627` (gradient `#ffd06b -> #e8920c`)
+- Text (dark bg): `#e8eef2` / subtitle `#9fb0bd`
 
 ## Files
+
 | File | Use |
-|---|---|
-| `lumen-icon-dark.svg` | Square app/integration icon (vector, source of truth) |
-| `lumen-wordmark-dark.svg` | Horizontal logo + subtitle, dark backgrounds |
-| `lumen-wordmark-light.svg` | Same, for light backgrounds / light-mode READMEs |
-| `assets/icon.png`, `icon@2x.png` | 256 / 512px — Home Assistant brands convention |
+| --- | --- |
+| `lumen-icon-dark.psd` / `lumen-icon-dark.png` | Square app/integration icon source (512x512) |
+| `lumen-wordmark-dark.psd` / `lumen-wordmark-dark.png` | Horizontal wordmark + subtitle for dark backgrounds (900x260) |
+| `lumen-wordmark-light.psd` / `lumen-wordmark-light.png` | Horizontal wordmark + subtitle for light backgrounds (900x260) |
+| `assets/icon.png`, `assets/icon@2x.png` | 256 / 512px - Home Assistant brands convention |
 | `assets/icon-{48,64,128,256,512}.png` | Favicon / various raster sizes |
-| `assets/logo.png`, `logo@2x.png` | Wordmark raster (dark) |
-| `assets/logo-light.png` | Wordmark raster (light) |
-| `build_assets.py` | Regenerate all PNGs from the SVGs (`pip install cairosvg`) |
+| `assets/logo.png`, `assets/logo@2x.png` | Wordmark raster for dark backgrounds (900x260 / 1800x520) |
+| `assets/logo-light.png` | Wordmark raster for light backgrounds (900x260) |
+| `custom_components/lumen/brand/*.png` | Local Home Assistant integration brand assets (`icon.png`, `icon@2x.png`, `logo.png`, `logo@2x.png`, `dark_logo.png`) |
+| `build_assets.py` | Regenerate all PNGs in `assets/` and `custom_components/lumen/brand/` using Pillow |
 
-## Font note
-The wordmark SVGs reference a geometric sans via a system font stack so they stay
-editable. For pixel-identical rendering everywhere (GitHub, HACS), either:
-- convert the `<text>` to outlined paths in a vector editor, or
-- swap in a webfont (e.g. Inter / Montserrat 800) and embed it.
+## Rebuilding Assets
 
-## Home Assistant brands
-To get the icon to show in HA's integration list, the PNGs eventually go in the
-`home-assistant/brands` repo under `custom_integrations/lumen/` as `icon.png` and
-`logo.png` (and `@2x` variants). That's a separate PR from the integration itself.
+Run the build script from anywhere in the repository using the project's dev environment:
+
+```bash
+uv run python assets/branding/build_assets.py
+```
+
+## Home Assistant Brands
+
+Lumen ships local brand images under `custom_components/lumen/brand/` for Home Assistant's built-in custom integration branding support.
+The same `icon.png` / `icon@2x.png` and `logo.png` / `logo@2x.png` outputs in `assets/` can also be submitted to the `home-assistant/brands` repository under `custom_integrations/lumen/`.
