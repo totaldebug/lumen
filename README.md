@@ -323,7 +323,7 @@ Below is a list of projects and resources that inspired or informed Lumen.
 [sponsor-shield]: https://img.shields.io/badge/sponsor-000?style=flat-square&logo=githubsponsors&logoColor=red
 [sponsor-url]: https://github.com/sponsors/marksie1988
 
-[python-shield]: https://img.shields.io/badge/Python-3.13+-3776AB?style=flat-square&logo=python&logoColor=white
+[python-shield]: https://img.shields.io/badge/Python-3.14+-3776AB?style=flat-square&logo=python&logoColor=white
 [python-url]: https://www.python.org/
 [ha-shield]: https://img.shields.io/badge/Home%20Assistant-41BDF5?style=flat-square&logo=homeassistant&logoColor=white
 [ha-url]: https://www.home-assistant.io/

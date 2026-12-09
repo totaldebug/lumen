@@ -93,8 +93,8 @@ async def test_battery_auto_discovery_creates_subdevice_and_sensors(hass: HomeAs
         await hass.async_block_till_done()
 
     dev_reg = dr.async_get(hass)
-    inverter = dev_reg.async_get_device(identifiers={(DOMAIN, "1234567890")})
-    battery = dev_reg.async_get_device(identifiers={(DOMAIN, "1234567890_battery_BAT0000001")})
+    inverter = dev_reg.async_get_device_by_identifier((DOMAIN, "1234567890"), entry.entry_id)
+    battery = dev_reg.async_get_device_by_identifier((DOMAIN, "1234567890_battery_BAT0000001"), entry.entry_id)
     assert inverter is not None
     assert battery is not None
     assert battery.via_device_id == inverter.id

@@ -7,7 +7,10 @@ Lumen device (dongle or inverter) and resolve its coordinator.
 
 from __future__ import annotations
 
-import voluptuous as vol
+try:
+    import probatio as vol
+except ImportError:
+    import voluptuous as vol  # type: ignore[no-redef]
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import ATTR_DEVICE_ID
 from homeassistant.core import (
