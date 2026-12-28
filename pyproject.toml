@@ -19,7 +19,7 @@ dev = [
     "pre-commit>=3.7.1",
     "interrogate>=1.7.0",
     "nox>=2026.10.20",
-    "luxmodbus",
+    "luxmodbus==0.4.1",
 ]
 
 # This project ships as a Home Assistant custom_component (copied into config),
@@ -31,9 +31,6 @@ package = false
 override-dependencies = [
     "pillow>=13.0.0",
 ]
-
-[tool.uv.sources]
-luxmodbus = { path = "../luxmodbus", editable = true }
 
 [tool.ruff]
 line-length = 120

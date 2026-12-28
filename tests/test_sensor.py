@@ -9,7 +9,19 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 
 async def test_combined_solar_output(hass: HomeAssistant, setup_lumen: MockConfigEntry) -> None:
-    """Solar Output sums all six PV arrays (7 + 8 + 9 + 220 + 221 + 222 W)."""
+    """Solar Output strips mirrored bank 200 on EAAB (7+8+9 W) and sums all six arrays on other models."""
+    from luxmodbus import RegisterBank
+
+    # FakeTransport identifies as EAAB, whose input bank 200-239 mirrors holds and is stripped by luxmodbus.
+    assert float(hass.states.get("sensor.lumen_solar_output").state) == 24.0
+
+    # On a non-mirrored model (e.g. FAAB), all six PV arrays are summed (7 + 8 + 9 + 220 + 221 + 222 W).
+    coordinator = setup_lumen.runtime_data
+    coordinator._raw[RegisterBank.HOLD][7] = 0x4146  # "FA"
+    coordinator._raw[RegisterBank.HOLD][8] = 0x4241  # "AB"
+    coordinator.data = coordinator._decode()
+    coordinator.async_update_listeners()
+    await hass.async_block_till_done()
     assert float(hass.states.get("sensor.lumen_solar_output").state) == 687.0
 
 
