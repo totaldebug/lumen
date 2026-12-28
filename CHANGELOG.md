@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.1](https://github.com/totaldebug/lumen/compare/0.1.0...0.1.1) (2026-12-28)
+
+
+### Dependencies
+
+* Upgrade luxmodbus to 0.4.1 ([4507d5a](https://github.com/totaldebug/lumen/commit/4507d5a0c155e361e84ce662acbee74eb86c14e5))
+
 ## [0.1.0](https://github.com/totaldebug/lumen/compare/0.0.1...0.1.0) (2026-12-09)
 
 
