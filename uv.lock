@@ -1660,7 +1660,7 @@ dev = [
 [package.metadata.requires-dev]
 dev = [
     { name = "interrogate", specifier = ">=1.7.0" },
-    { name = "luxmodbus", editable = "../luxmodbus" },
+    { name = "luxmodbus", specifier = "==0.4.1" },
     { name = "mypy", specifier = ">=2.4.1" },
     { name = "nox", specifier = ">=2026.10.20" },
     { name = "pre-commit", specifier = ">=3.7.1" },
@@ -1671,23 +1671,11 @@ dev = [
 
 [[package]]
 name = "luxmodbus"
-version = "0.3.1"
-source = { editable = "../luxmodbus" }
-
-[package.metadata]
-requires-dist = [{ name = "pyserial", marker = "extra == 'serial'", specifier = ">=3.5" }]
-provides-extras = ["serial"]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "interrogate", specifier = ">=1.5.0" },
-    { name = "mypy", specifier = ">=1.10.0" },
-    { name = "nox", specifier = ">=2024.4.15" },
-    { name = "pre-commit", specifier = ">=3.7.1" },
-    { name = "pytest", specifier = ">=8.2.2" },
-    { name = "pytest-asyncio", specifier = ">=0.23" },
-    { name = "pytest-cov", specifier = ">=5.0.0" },
-    { name = "ruff", specifier = ">=0.9.0" },
+version = "0.4.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/63/27/ddaf63573f1e061b73f578d81255c48abe182ee71497311c791c55d5300f/luxmodbus-0.4.1.tar.gz", hash = "sha256:051abd7dee1f5fed26efb38898a2f345e3bae3b13127f50cd3de237739ae6860", size = 46174, upload-time = "2026-12-28T17:19:15.991Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b7/cd/310287c19201d74afb6fb62f564ed780afb7290ace0b1cb33e3748f04e00/luxmodbus-0.4.1-py3-none-any.whl", hash = "sha256:b015590d385d14bff697efb20308e726adb40228486558b9cc3b777b68179744", size = 49324, upload-time = "2026-12-28T17:19:14.865Z" },
 ]
 
 [[package]]

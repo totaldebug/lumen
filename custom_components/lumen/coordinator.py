@@ -541,7 +541,7 @@ class LumenCoordinator(DataUpdateCoordinator[LumenData]):
         data: LumenData = {}
         hold = self._raw[RegisterBank.HOLD]
         model_code = decode_model_code(hold)
-        data.update(decode_inputs(self._raw[RegisterBank.INPUT], model_code=model_code))
+        data.update(decode_inputs(self._raw[RegisterBank.INPUT], model_code=model_code, holds=hold))
         data.update(decode_holds(hold))
         for flag_register in FLAG_REGISTERS:
             if flag_register.address in hold:
